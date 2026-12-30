@@ -1,0 +1,151 @@
+# MQ Virtual Desktop for Windows x64
+
+Open a Windows child session to test trusted applications. You can use the mouse and keyboard directly or hand tasks to an AI agent. Manual use does not require an AI client, MCP or Python.
+
+**Already connected to an AI client?** Send the task and target path directly. The AI starts the desktop as needed. Release manual control if active.
+
+## First manual start
+
+1. Use Windows x64 with the desktop experience, Windows child sessions enabled, the local RDP ActiveX control and .NET 10 Desktop Runtime. To build from source, install the .NET 10 SDK, double-click `一键编译.cmd` in the project root and open `build\MQVirtualDesktop`. Keep the program files together.
+2. **Save your work on the main desktop.** Both sessions share the account, files, network and some single-instance apps. Services and scheduled tasks can still start apps even when ordinary startup entries are skipped.
+3. For startup issues, open **Connection diagnostics** or run `./MQVirtualDesktop.exe doctor`. Raycast may exit on the main desktop.
+4. Double-click `MQVirtualDesktop.Host.exe`. Review the shared account notice, choose whether to start automatically next time and start the desktop. Subsequent launches try to restore the existing desktop first. Select a language in Settings and restart to apply it. The client also accepts `MQVD_LANGUAGE` set to `en` or `zh`.
+5. Use the desktop directly. Minimize it to step away. Double-click the tray icon or open MQ again to return. To end the session, save your work, then right-click the tray icon or open the manager. Choose **Sign out desktop** and verify the session number before confirming.
+
+## Choose the work area
+
+The default resolution follows the primary display at sign-in. A custom size applies at the next sign-in. Changing the local window size or using full screen leaves the test resolution unchanged.
+
+- **Parallel** starts with one work area. A second task doubles the width and a third doubles the height. A fourth reuses the remaining area. Vacancies are filled first. After resizing, list and inspect windows again. Reduce the base size if a dimension exceeds 8192 or the total exceeds 33,177,600 pixels. MQ attempts to shrink when idle with no windows to protect.
+- **Round-robin** is preferred on first use and is available on Windows 10 x64 build 19044 only. Each task gets a Win + Tab desktop inside the child session. Input requires activation and verification. Background work may continue while hidden. Some apps slow down or stop drawing when hidden. Choose Parallel if an app needs to stay visible. **Last frame** can be stale. Select the tab or choose **Activate** to refresh. Other tasks can rotate without changing the selected tab. Manual control blocks switching away. Pinned windows, an Explorer restart or unclear ownership can stop operations. If a desktop remains unverified, use **Check desktops again** when all tasks have ended. New assignments wait for verification.
+
+## Use the manager
+
+- The interactive desktop opens when ready. Use the toolbar for full screen, mode, settings or AI handoff. After closing the window, check the tray or query session status.
+- **Apps** registers a local GUI executable for manual or AI launch. Automatic startup requires an explicit opt-in. MQ verifies the file hash and skips apps already running under the same name in the parent session. Register updated executables again. Windows services, scheduled tasks and direct desktop launches operate independently.
+- **Sign out desktop** requests sign-out directly from Windows after confirmation. If the host or manager freezes, double-click `注销桌面.cmd` or run `./MQVirtualDesktop.Host.exe emergency-signout`. Check the session number and save your work first.
+- Select **Hand over to AI and copy command** on the toolbar or **Copy command** in the manager, paste the instructions into a configured AI chat and add the task. **Copy task command** is available while an area is free. These buttons replace the main clipboard contents with that fixed text. You decide when to send the message.
+- Tabs show area numbers and short application names. Ctrl+Tab and Ctrl+Shift+Tab cycle through open tabs and **Overview**. Ctrl+1 through Ctrl+4 select an area. Closing a tab hides it while its apps keep running. Select its card in **Overview** to reopen it.
+- When connected with no tasks, select **View full desktop** on the manager home screen. This read-only window shows the entire current child desktop, including other apps and notifications. Be mindful of screen sharing. Closing it leaves the session running. It closes automatically when the manager detects a task or a lost connection.
+- **View a task.** Select an Overview card to open its read-only preview. Double-click the image, press F11 or select **Full screen** to fill the current display. Double-click again or press F11 or Esc to exit full screen. Check the capture time because a busy or inactive task may show an older frame.
+- **Zoom in.** Hold Ctrl and scroll over a read-only preview to zoom around the pointer, up to 8 times the fitted size. Drag with the middle mouse button to pan. Press Ctrl + 0 to fit the image again. Zoom only affects the local view. During manual control, double-clicks and scrolling still go to the application.
+- **Watch several tasks.** Select **••• → Open in new window**, then return to the manager to view another task. Choose **Pin view** to keep a small window on top or **Second screen** to fill another display. Each task can have one separate preview. Closing a preview leaves the task running. Taking control closes that task's preview.
+- **Window placement and status.** New previews open in staggered positions where space allows. During the current connection, each task remembers the size and position of its regular and pinned windows separately. Resizing preserves the zoom level and keeps the same point centered where possible. Pinned and second-screen previews open without requesting focus. In full screen, hover over the task name and capture status at the top left to reveal the exit button. Previews clear during desktop expansion and resume after the task is verified.
+- Press F5 to refresh or Esc to cancel a confirmation or close the current panel or notice. **Activity** shows queue delays, recent actions and delivery states. **Connection diagnostics** shows version, session and startup checks. Select **Save report** to export a filtered summary. Keep the raw state file private.
+
+### Read-only preview screenshots
+
+Captured in version 1.0.0 on Windows 10 x64 build 19044, using the Chinese interface and sample data in verification mode.
+
+**Full screen.** Press F11 to expand a task. Its area, read-only status and capture time remain in the upper left. Press Esc to exit.
+
+![Full-screen preview of area 1 with its task label and timestamp in the upper left](images/fullscreen-zh.jpg)
+
+**Zoom.** Point to the part you want to inspect, hold Ctrl and scroll up. The indicator in the lower left shows that the separate preview for area 2 is at 173%.
+
+![Area 2 at 173% zoom with the entire row of keyboard shortcuts visible](images/zoom-zh.jpg)
+
+**Pan.** Hold the middle mouse button and drag up and to the left. The zoom shortcut moves to the left edge while the scale stays at 173%. Press Ctrl + 0 to fit the image again.
+
+![After panning, the Ctrl + Wheel shortcut is on the left and the zoom indicator still reads 173%](images/pan-zh.jpg)
+
+**Multiple windows.** Four tasks are running. The manager shows area 4, the pinned preview on the left shows area 3, and the separate window on the right shows area 1.
+
+![Four ready tasks with three areas visible in the manager, a pinned preview and a separate window](images/multiwindow-zh.jpg)
+
+## Connect an AI agent (optional)
+
+Add a trusted client under **Settings → AI integration** and restart its MCP server. The updated catalog should list 23 tools. Give the AI a task and the full path of a registered app or local folder. Release manual control if active. Skills and Python are optional. The client handles model access. MQ uses local stdio and named pipes.
+
+**License restriction.** The custom MIT + NO CLAUDE license prohibits giving Claude access to read, analyze, invoke or control this project, including through another client or proxy. Upgrading leaves third-party configuration files untouched. If you previously connected Claude Code, remove the `mqvirtualdesktop` entry in that client and reload its configuration.
+
+**Manage access.** Codex and OpenCode v2 default to user configuration files. For project files, custom locations, generic or shared templates, use **Choose file**. **Refresh** checks only the selected file for the `mqvirtualdesktop` entry. Configured status does not indicate a running client or an enabled service.
+
+The manager remembers your last client and each template's custom file path. If the configuration points to another installation or an unavailable executable, compare both paths and use **Update path**. This keeps the existing arguments. Direct removal is disabled for another installation.
+
+**Backups.** Replacing an existing file creates a sibling `filename.mq-randomID.bak`. Verify its path in the confirmation dialog. Backups may contain secrets. Keep them out of version control and do not share them. If a concurrent edit is reported, pause other edits, compare the backup with the current file and merge the changes before reloading. Delete backups when no longer needed.
+
+**Remove access.** Select the same file, click **Remove** and confirm the path. This removes only the MQ entry. Installed clients, chats and running tasks remain intact. Reload the client configuration. Handle other scopes separately. The editor supports UTF-8 JSON, JSONC and standalone Codex TOML sections with parent tables, multiline arguments and additional fields. For complex TOML, conflicts or external changes, refresh and review or edit manually. You can still copy the template.
+
+Adapt the path below for clients using `mcpServers`. The manager also provides an example for [OpenCode v2](https://opencode.ai/docs/mcp-servers/). Templates describe configuration formats. Individual clients have not been verified.
+
+```json
+{"mcpServers":{"mqvirtualdesktop":{"command":"C:\\Tools\\MQVirtualDesktop\\MQVirtualDesktop.exe","args":["mcp"]}}}
+```
+
+- **Separate process per chat.** Use `mcp` or the compatible `mcp --dedicated`. The first conversation ID is pinned. Without an ID the process owns one task and must serve only one chat. When it exits, take over or end the retained task in the manager. A new process cannot resume it.
+- **Shared process.** Use `mcp --shared`. The client must send a stable string unique to each chat in `params._meta` on every `tools/call`. MQ prefers `mqvirtualdesktop/sessionId` over `threadId`. A bare `sessionId` is rejected in shared mode. Chats that send the same ID share a task. Never supply IDs through model arguments. Without IDs, use separate processes. Shared requests run sequentially.
+- **Resume.** Dedicated processes also accept `sessionId`. Keep the parent process name, `clientInfo.name`, ID field and value unchanged. After the previous connection closes, call `list_windows` then `inspect`. Settings lists bound tasks only. Client names are self-reported labels.
+- **Codex.** Keep the following configuration. Direct launches by `codex.exe` also use strict binding with the original thread GUID by default. Use one process per chat.
+
+```toml
+[mcp_servers.mqvirtualdesktop]
+command = 'C:\Tools\MQVirtualDesktop\MQVirtualDesktop.exe'
+args = ["mcp", "--codex"]
+```
+
+To use the optional skill, copy the project's `skills\mqvirtualdesktop` folder to your Codex skills directory. Check and back up any existing copy first. Building MQ does not register the skill or the MCP server. Invoke `$mqvirtualdesktop` in a conversation and describe your task.
+
+## Help, reconnection and shutdown
+
+The agent briefly rechecks window ownership after a desktop change. If verification still fails, the AI can follow `capabilities.required`, list windows and inspect a fresh reference before continuing. No manual resume is needed. `recoveryReason` identifies the failed check. Verify the outcome of any submitted or uncertain action before continuing.
+
+The same button switches between **Pause** and **Resume**. Use **Pause all** in the manager or tray to revoke manual control and stop further input. Review the IDs of operations still finishing. `ask_user` pauses one task with a 1–500 character message and its own request ID. Help requests are silent. Open the matching task from the tray menu. The `timeout` is 1000 to 86400000 ms, default 15 minutes. Declining or letting a request expire leaves the task paused. Keep secrets out of requests and tool arguments. Pausing cannot recall input already submitted.
+
+1. Check the selected area and select **Take over**. For an active operation, **Pause & take over** sends one pause request and waits for input control. If takeover fails, check the task first. **Take over again** requests control and a fresh image without repeating previous input. Single-click, double-click, right-click, middle-click, drag or scroll within the image. Hold Shift while scrolling horizontally. Click the image before using shortcuts such as Ctrl+C, Ctrl+V or Ctrl+S. Use the Tab, Enter, Esc and Backspace buttons, or check focus and send masked text with **Send text** or Ctrl+Enter.
+2. Choose **Back, stay paused**, press Esc on your keyboard or close the window to leave automation paused. To hand control back, confirm **Resume automation** here or **Resume** later in the manager. Reconnect the original conversation first if it is offline. Minimizing clears the image and releases control, leaving the task paused. The on-screen Esc button sends Esc to the background app.
+3. Choose **Private takeover** before passwords, verification codes, custom sensitive screens or overwrite decisions. The agent also checks for sensitive targets during key sequences, typing, repeated clicks and scrolling. A match pauses and shields the task. Only the verified takeover window shows the task. Normal previews, model images, control text, excerpts and clipboard reads stop. Leaving takeover keeps shielding on until you confirm that sensitive content is gone. Some codes, custom controls and overlays may escape detection.
+
+If the client supplies stable IDs, resume the original conversation after a disconnect. For a disconnected display choose **Reconnect display**. Verify the original host, agent, session and task before handing back control. Parent session locks and missed heartbeats also block writing. Losing the original agent or session prevents recovery from the state file. After reconnecting or resuming, run `list_windows` and then `inspect` on a fresh reference before writing. A screenshot or a successful wait cannot unlock input. If the job has no live processes and the list reports `required="launch"`, confirm a fresh start is appropriate. Launch, list and inspect again. Always check uncertain outcomes before another attempt.
+
+## Sign-in, settings and troubleshooting
+
+Use the current Windows identity by default. Alternative credentials are under Settings, in the advanced section. Settings and application registrations are stored in `desktop-options.json` and `allowed-apps.json` under `%LOCALAPPDATA%\MQVirtualDesktop`.
+
+- **Manual sign-in** accepts only the current account. The password is saved under `MQVirtualDesktop/child-session` in Windows Credential Manager only after explicit consent and a verified successful login. Sign-in options allow using saved credentials, a single fallback on a confirmed authentication failure with a free child session, or removal of saved credentials.
+- **Interrupted startup.** Cancellation may have to wait for sign-in to finish. If only sign-out is available, verify the session, sign out, close the host and choose **Restore interrupted startup changes** in Settings. Keep recovery files intact if a conflict is reported. Do not manually delete startup entries or `agent.pending`.
+- **Main desktop app conflict.** Pause tasks and check both sessions if DingTalk or Raycast changes state. The same-name check only applies to launches requested through MQ.
+- **Operation in progress.** Wait for input or preview work to finish before resuming. Check recent operations and the screen before repeating a request.
+- **Desktop unavailable.** Run `.\MQVirtualDesktop.exe status` in the program directory. The child session may outlive the host. A saved `host.json` alone does not prove that a session is live. Check the session number and save work before using `注销桌面.cmd`.
+- **End a task.** Save your work and review the processes and windows. Ending a task stops all its processes. Review the list again if it changes or confirmation expires. Signing out closes every app in the child session.
+- **Remove MQ.** Sign out and resolve pending recovery first. Remove saved credentials in Sign-in options if needed. Remove only the MCP entries and skill you added, then delete the program directory. Back up any data you need before removing files in `%LOCALAPPDATA%\MQVirtualDesktop`.
+
+## MCP tool reference
+
+### Launch and find windows
+
+- Before signing in, `launch` checks that the folder exists or that the program path is valid and registered. Local folders accept Windows short paths and trailing backslashes. Read the actual location with `inspect`.
+
+- `status` checks the environment without signing in or requiring a task. It returns `state`, `ready`, `next` and `warning`. `Available` means startup is possible. `Connected` with `ready=true` means the desktop is verified. The agent still checks app registration and task state.
+- `HostMissing` means a Windows child session remains without an active host. Starting again cannot restore its tasks. Check ownership and unsaved work before using **Sign out desktop**.
+- Use `ensure_ready` to prepare the desktop alone or call `launch` directly for new work. When idle, MQ attempts to start the tray host with the current Windows account, the configured resolution and a supported layout. It skips ordinary startup entries. Configured automatic apps may still run. The manager can stay closed.
+- Preparation waits about 20 seconds. An explicit `Starting` reply means no app request was submitted. Poll `status` until ready before submitting it. If the outcome is uncertain, use `list_windows` and `inspect` first. Follow the returned advice for manual control, a locked desktop, failed sign-in or pending recovery.
+- To browse a local folder requested by the user, call `launch` with just `{"folder":"C:\\Reports"}`. Omit `command` and `args`. The task hosts a Windows Explorer folder view. Use an absolute drive path of up to 2048 UTF-16 code units. Navigation stays in the initial folder and its local subfolders. Links, mount points and network paths are refused. File operations still use the current account's permissions. Use Alt+Up to go up one level within the starting folder. Call `inspect` with the latest window reference and `document=true` to read `document.location` and `document.selectedCount`. A normal `explorer.exe` launch may hand off to a window outside the job. The task cannot adopt it.
+- The first `launch` assigns the task. Pass the absolute path of a local Windows GUI executable registered in **Apps** as `command`. UNC paths, device paths, mapped network drives and user-specified `user-data-dir` arguments are rejected. Recognized Chromium and Electron applications get per-task profiles. Check the actual window and PID before continuing. Check `windowState` and `activeProcesses`. A launcher may exit while its child process is starting. Verify any handoff to another instance.
+- Use `wait_window` to wait for `appeared` or `responsive`. Filter by `pid` or `query`, or pass an existing `window` alone. A search refreshes references. Use `state="closed"` with the original `window` to check for closure. Hiding and minimizing leave the original window open. The default timeout is 5000 ms, with a range of 0 to 20000. Check ownership and processes before retrying after `timeout`, `unknown` or `exited_or_forwarded`.
+- `list_windows` returns verified visible windows. Optionally restrict results by `pid` or use `query` for a case-insensitive substring in the title or process name. Keep filters unchanged across pages. Request the next page with `offset` set to the returned `nextOffset`. Each page replaces earlier references. Check `expiresInMs` for their remaining lifetime. Use `window` with `focus`, `raise`, `fit` or `set_bounds`. The latter requires `x`, `y`, `width` and `height` together. List again after moving a window.
+
+### Observe controls and documents
+
+- `inspect` reads the control tree. The default budgets are 200 controls, depth 8 and 6000 UTF-16 code units. Their maximums are 500, 20 and 12000. Use `maxElements` and `maxDepth` to limit traversal and `includeOffscreen` to include offscreen controls. Text and selections share the `maxTextChars` budget, counted in UTF-16 code units. Each control also has separate caps on text and selection length, so increasing the total budget may still leave content truncated. See `tools/list` for parameter ranges. Optional `includeScreenshot=true` appends a masked window image to the text result. If the window moves or capture fails, check `screenshotError`. The page lifetime remaining is `expiresInMs`.
+- `wait` requires a name, role, automation ID or text condition. States are `exists`, `enabled`, `disabled` and `missing`. `missing` requires a complete traversal of the default visible controls with no warnings and does not accept a text condition. A timeout of zero requests one check.
+- Select `view="outline"` to omit body text, then use a recent element reference as `subtree` to expand its branch with its ancestors. `view="changes"` compares structure and control state, excluding text content. After a failed inspection or an incompatible baseline the next comparison returns `full`. Optional `document=true` attempts to read the selection from the exact Word window, one Excel range, WPS Writer or Spreadsheets, Explorer location and selection count or a UI Automation selection. WPS requires a running provider that uniquely identifies the window and document, or a verifiable UI Automation selection in that window. If the document, worksheet or selection changes while reading, check for `window_changed` or `window_unmatched` and inspect the intended window again. Table excerpts are limited to 12 rows by 8 columns, 500 UTF-16 code units per cell and 4000 in total. This can expose private data. Check `document.truncated` or `document.reason`. The ordinary tree is still available if the provider is unavailable.
+- `wait` compares the original name and automation ID. Results may truncate `name` and `automationId`. When `identityTruncated=true`, the displayed prefix cannot identify the control and the action list is empty. Use `matchesOnly=true` to keep matching controls and their ancestors.
+- `scroll_find` needs a `window`, a recent `container` reference offering `scroll` and at least one search condition. It scrolls down by default and checks each page, with one read-only recheck at a boundary or when progress stops. Set `maxSteps` from 1 to 24, default 10. Check `matched`, `reason`, `steps` and `rechecks`. A limit, timeout or boundary leaves the item's existence uncertain.
+
+### Act on controls and forms
+
+- Choose an `element` action from the latest observation. Each attempted action consumes its snapshot. The agent checks the connection, pause state, reference lifetime and window ownership again before sending the action. A pause cannot undo a submitted action. For `set_value` pass `value`, for `set_range` pass an in-range `number` and for `scroll` pass `direction` with an optional `small` or `large` amount. Verify the resulting state.
+- `batch` accepts 1 to 8 ordinary form steps in one `window`. Use a unique `automationId` or `name` with an optional `role`. Pass a single-line `value` up to 500 characters for `set_value` or `check_value`, a boolean `checked` for `set_checked` or `check_checked`, or use `select`, `expand` or `collapse`. Keep credentials, payment, submission, deletion and user decisions out of batches. Timeouts range from 500 to 20000 ms. All controls must be verifiable before the first step. The agent locates and checks them again at each step. It skips writes for satisfied conditions and stops on ambiguity, popups, timeout or failed verification. Completed steps remain in effect. Check `complete`, `abortedAt`, `verified`, `unknown` and `results`.
+
+### Images and input
+
+- `screenshot` and `wait_stable` accept an optional four-field rectangle. Masking checks run before and after capture and cover controls embedded from other jobs. Rapid changes and transparency can affect masking. Use `zoom` from 1 to 4 and `labels=true` to mark up to 60 actionable controls. The zoomed image is limited to 16777216 pixels. In `inspect` these options require `includeScreenshot=true`. To click by number, pass `observation` and `label` without coordinates or `space`. For image pixels pass `space="image"` with `observation`. The agent applies the crop origin and zoom. Default `space="area"` uses the top left of the whole area. Supply the observation ID for cropped or zoomed views, image coordinates and labels. Observe again after a move, popup, occlusion or expiry.
+- `wait_stable` compares three masked frames, ignoring the pointer, zoom and labels. Set `waitForChange=true` to wait for a change first. To catch a change that may already have occurred, pass the pre-action screenshot's `observation`. This reuses its region and waits for change by default. Any explicit rectangle must match. Capture failure returns `stable=null`. Always verify the business result separately.
+- `click`, `mouse_move` and `scroll` default to `input="auto"`. They can use messages in supported Chromium client areas. Standard buttons can also receive message clicks. Use `message` for message delivery only. Clicks in this mode must be unmodified single left clicks. `real` uses the mouse. Message timeouts never trigger follow-up clicks. Use 2 to 32 points for `drag` and 1 to 30 notches for `scroll`. Optional `waitStable=true` checks the image after releasing input. Mouse modifiers are Ctrl, Alt and Shift.
+- Verify focus before `key` or `type`. Separate chords with spaces and name modifiers explicitly, as in `ctrl+s shift+1`. Use `type` to enter literal punctuation. Modifiers count toward the key limit. `type` accepts up to 2048 Unicode scalars. Set `intervalMs` to 0–500 ms between grapheme clusters, default 8. Shorten the text if time is insufficient. A focus change, input method change, composition or candidate list can stop typing. `submitted` counts characters submitted to Windows. When `deliveryVerified=false`, verify the application content.
+- `clipboard_read` and `clipboard_write` handle text. Write an empty string to clear it. Inactive tasks use a private in-memory copy until activation. Switching preserves supported text, HTML, RTF, file lists and bitmaps within size limits. If another app takes the clipboard, verify the original content and copy again before pasting.
+
+### Check delivery and recover
+
+- `capabilities` reports size, input readiness, process count and recent action summaries. `probeCapture=true` tests masked capture without returning pixels. `operations` holds up to eight receipts. Match `operationId` to `delivery`. The four states are `not_submitted`, `pending` (submitted, awaiting verification), `unknown` and `verified`. After a lost batch response check `lastBatch` and inspect the app before deciding what remains. Never replay the batch blindly. The summary omits titles, arguments and screenshots. Password controls are filtered. Screenshots, ordinary fields, command lines and the clipboard may still contain private data.

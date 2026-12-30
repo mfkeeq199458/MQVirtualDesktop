@@ -1,0 +1,53 @@
+<ui:DeskWindow x:Class="MQVirtualDesktop.Picture" x:ClassModifier="internal"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:MQVirtualDesktop"
+    Width="480" Height="340" MinWidth="340" MinHeight="218">
+    <Border x:Name="Main" Style="{StaticResource Frame}" Background="#101B30">
+        <DockPanel>
+            <DockPanel x:Name="TitleBar" Height="54" DockPanel.Dock="Top" Background="White">
+                <Control x:Name="WindowControls" Template="{StaticResource WindowButtons}" DockPanel.Dock="Right" Focusable="False"/>
+                <Button x:Name="PinClose" DockPanel.Dock="Right" Style="{StaticResource SystemButton}"
+                        Command="SystemCommands.CloseWindowCommand" WindowChrome.IsHitTestVisibleInChrome="True"
+                        ToolTip="{ui:Loc Close}" AutomationProperties.Name="{ui:Loc Close}">
+                    <Path Data="M0 0 L10 10 M0 10 L10 0" Stroke="{StaticResource Ink}" StrokeThickness="1.4"/>
+                </Button>
+                <Button DockPanel.Dock="Right" Style="{StaticResource SystemButton}" Click="ToggleView"
+                        WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{ui:Loc PreviewGestures}"
+                        AutomationProperties.Name="{ui:Loc DeskFull}">
+                    <Path Data="M0 5 V0 H5 M10 0 H15 V5 M15 10 V15 H10 M5 15 H0 V10" Stroke="{StaticResource Ink}" StrokeThickness="1.5"/>
+                </Button>
+                <TextBlock x:Name="Status" Style="{StaticResource Subtle}" DockPanel.Dock="Right" Margin="5,0,3,0"
+                           FontSize="12" MaxWidth="160" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                <TextBlock x:Name="Subject" Margin="14,0,8,0" FontSize="14" TextTrimming="CharacterEllipsis" Style="{StaticResource Title}"/>
+            </DockPanel>
+            <Grid>
+                <Grid x:Name="Viewport" ClipToBounds="True" Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Image x:Name="View" IsHitTestVisible="False" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                           AutomationProperties.Name="{ui:Loc ReadOnly}"/>
+                    <TextBlock x:Name="Percent" Style="{StaticResource PreviewScale}"/>
+                </Grid>
+                <TextBlock x:Name="Hint" Foreground="White" TextWrapping="Wrap" TextAlignment="Center" IsHitTestVisible="False"
+                           VerticalAlignment="Center" Margin="10" Text="{ui:Loc WaitingPreview}"/>
+                <DockPanel x:Name="FullControls" HorizontalAlignment="Left"
+                            VerticalAlignment="Top" Margin="12" Background="#DC101B30" Visibility="Collapsed"
+                            WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button DockPanel.Dock="Right" Content="{ui:Loc ExitFull}" Click="ToggleView" ToolTip="{ui:Loc PreviewGestures}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=FullControls}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Text, ElementName=Status}" Foreground="White" Margin="10,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Text, ElementName=Subject}" MaxWidth="360" Foreground="White"
+                               TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Grid>
+        </DockPanel>
+    </Border>
+</ui:DeskWindow>

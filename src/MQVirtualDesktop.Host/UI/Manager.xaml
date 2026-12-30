@@ -1,0 +1,424 @@
+<ui:DeskWindow x:Class="MQVirtualDesktop.Manager" x:ClassModifier="internal"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:MQVirtualDesktop"
+    Title="{ui:Loc ManagerTitle}" Width="1080" Height="694" MinWidth="832" MinHeight="548"
+    PreviewKeyDown="Shortcut">
+    <Grid>
+        <Border x:Name="MainView" Style="{StaticResource Frame}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="64"/><RowDefinition Height="Auto"/>
+                    <RowDefinition/><RowDefinition Height="44"/>
+                </Grid.RowDefinitions>
+                <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                    <DockPanel>
+                        <Control Template="{StaticResource WindowButtons}" DockPanel.Dock="Right" Focusable="False"/>
+                        <Border DockPanel.Dock="Right" Width="1" Height="22" Background="{StaticResource Line}" Margin="12,0"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
+                                    WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Button x:Name="PauseAllButton" Visibility="Collapsed" Foreground="{StaticResource Red}"
+                                    Margin="0,0,6,0" FontSize="13" Padding="12,0" Click="PauseEverything" Content="{ui:Loc PauseAll}"/>
+                            <Button x:Name="AppsButton" Style="{StaticResource Quiet}" Click="ShowOptions" Padding="12,0" Content="{ui:Loc Apps}"/>
+                            <Button x:Name="OptionButton" Style="{StaticResource Quiet}" Click="ShowOptions"
+                                    AutomationProperties.Name="{ui:Loc Options}" ToolTip="{ui:Loc Options}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{StaticResource Symbol}" Data="M8 2 H12 L13 4 15 5 17 5 19 9 17 10 V12 L18 14 16 17 13 16 12 18 H8 L7 16 4 17 2 14 3 12 V10 L1 9 3 5 5 5 7 4 Z M13 10 A3 3 0 1 1 7 10 A3 3 0 1 1 13 10"/>
+                                    <TextBlock Text="{ui:Loc Settings}" Margin="7,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="SignOut" Padding="10,0" Foreground="{StaticResource Red}" Visibility="Collapsed"
+                                    Style="{StaticResource Quiet}" Click="TaskCommand" Content="{ui:Loc SignOut}"/>
+                        </StackPanel>
+                        <Viewbox Margin="22,0,10,0" HorizontalAlignment="Left" StretchDirection="DownOnly">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Image Source="{StaticResource Brand}" Width="33" Height="32"/>
+                                <TextBlock Style="{StaticResource Title}" Text="{ui:Loc ManagerTitle}" Margin="11,0,0,0"/>
+                                <Border x:Name="StatusPill" CornerRadius="13" Background="#EEF1F6" Padding="10,5" Margin="14,0,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="7" Height="7" Fill="{Binding Foreground, ElementName=StatusText}"/>
+                                        <TextBlock x:Name="StatusText" Margin="7,0,0,0" Foreground="{StaticResource Muted}"
+                                                   FontSize="12" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Viewbox>
+                    </DockPanel>
+                </Border>
+                <Border x:Name="Notice" Grid.Row="1" Background="#FFF0E1" Visibility="Collapsed">
+                    <DockPanel Margin="28,2,16,2">
+                        <Button Style="{StaticResource Quiet}" DockPanel.Dock="Right" Click="Dismiss"
+                                ToolTip="{ui:Loc Dismiss}" AutomationProperties.Name="{ui:Loc Dismiss}">
+                            <Path Data="M0 0 L10 10 M0 10 L10 0" Stroke="#945516" StrokeThickness="1.6"/>
+                        </Button>
+                        <Button x:Name="ReviewSignOut" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Visibility="Collapsed"
+                                Content="{ui:Loc ReviewSignOut}" Click="ReviewWindows" ToolTip="{ui:Loc ReviewSignOutHint}"/>
+                        <ScrollViewer x:Name="NoticeScroll" VerticalScrollBarVisibility="Auto" MaxHeight="42" VerticalAlignment="Center" Focusable="False">
+                            <TextBlock x:Name="NoticeText" Foreground="#91470D" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                <Grid x:Name="Home" Grid.Row="2" Margin="32,12" MaxWidth="730">
+                    <Border x:Name="Hero" Style="{StaticResource Card}" VerticalAlignment="Center" Padding="32,22">
+                        <StackPanel>
+                            <TextBlock x:Name="HeroTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="HeroDetail" Style="{StaticResource Subtle}" TextWrapping="Wrap" MaxHeight="76" Margin="0,8,0,12"/>
+                            <UniformGrid Columns="2" x:Name="Modes" Height="80">
+                                <RadioButton x:Name="Rotate" Checked="ChangeMode" VerticalContentAlignment="Center" Padding="7,0">
+                                    <StackPanel>
+                                        <TextBlock FontWeight="SemiBold" Text="{ui:Loc Rotation}"/>
+                                        <TextBlock Style="{StaticResource Subtle}" Text="{ui:Loc RotationSummary}" Margin="0,5,0,0"/>
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton x:Name="Parallel" Checked="ChangeMode" VerticalContentAlignment="Center" Padding="7,0">
+                                    <StackPanel>
+                                        <TextBlock FontWeight="SemiBold" Text="{ui:Loc Parallel}"/>
+                                        <TextBlock Style="{StaticResource Subtle}" Text="{ui:Loc ParallelSummary}" Margin="0,5,0,0"/>
+                                    </StackPanel>
+                                </RadioButton>
+                            </UniformGrid>
+                            <CheckBox x:Name="FirstAuto" Visibility="Collapsed" Margin="0,5,0,6" Content="{ui:Loc AutoOpen}" IsChecked="True"/>
+                            <StackPanel x:Name="LaunchActions" Orientation="Horizontal" Margin="0,12,0,0">
+                                <Button x:Name="StartButton" Style="{StaticResource Primary}" Click="StartHost" Padding="24,0" Height="42" Content="{ui:Loc Start}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="ControlDesktop" Visibility="Collapsed" Click="ControlClick" Height="42" Padding="20,0"
+                                        Style="{StaticResource Primary}" Content="{ui:Loc ControlDesktop}"/>
+                                <Button x:Name="ViewDesktop" Margin="8,0,0,0" Click="OpenDesktop" Content="{ui:Loc ViewDesktop}"/>
+                                <Button x:Name="CopySkill" Margin="10,0,0,0" Visibility="Collapsed" Click="CopyCommand" Height="42" Padding="14,0">
+                                    <TextBlock x:Name="CopyText" Text="{ui:Loc CopySkill}"/>
+                                </Button>
+                            </StackPanel>
+                                <Button x:Name="ResizeCanvas" Click="DisplayCommand" Visibility="Collapsed" Content="{ui:Loc MeasureAgain}" HorizontalAlignment="Left"/>
+                                <Button x:Name="DisplayAction" Click="DisplayCommand" HorizontalAlignment="Left" Margin="0,14,0,0"
+                                        Visibility="Collapsed" Style="{StaticResource Primary}"/>
+                                <ProgressBar x:Name="Progress" Height="4" IsIndeterminate="True" Margin="0,22,25,0"
+                                             Foreground="{StaticResource Blue}" Background="#D0DFF9" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <Grid x:Name="Workspace" Grid.Row="2" Margin="22,12,22,2" Visibility="Collapsed">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,10">
+                        <Button x:Name="OverviewTab" DockPanel.Dock="Left" Click="OverviewClick" Margin="0,0,8,0"
+                                Padding="14,0" Foreground="{StaticResource Blue}" AutomationProperties.Name="{ui:Loc Overview}">
+                            <StackPanel>
+                                <TextBlock Text="{ui:Loc Overview}" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="TaskCount" FontSize="11" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="CopyNext" DockPanel.Dock="Right" Margin="8,0,0,0" Click="CopyCommand" Padding="12,0"
+                                ToolTip="{ui:Loc NextHint}" Visibility="Collapsed" Foreground="{StaticResource Blue}"
+                                Content="{ui:Loc NextCommand}"/>
+                        <ListBox x:Name="Tasks" BorderThickness="0" Background="Transparent" Padding="0" MinHeight="56"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                 ScrollViewer.CanContentScroll="False" VirtualizingPanel.IsVirtualizing="False" PreviewMouseWheel="ScrollTabs"
+                                 AutomationProperties.Name="{ui:Loc Tasks}" ToolTip="{ui:Loc TaskShortcut}" SelectionChanged="SelectTask">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <EventSetter Event="PreviewMouseLeftButtonDown" Handler="ClickSelectedTab"/>
+                                    <Setter Property="Visibility" Value="{Binding TabVisibility}"/>
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding Caption}"/>
+                                    <Setter Property="Cursor" Value="Hand"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="Row" Width="162" Margin="0,0,6,0" MinHeight="53"
+                                                        Background="#EEF2F8" CornerRadius="10" BorderThickness="1"
+                                                        BorderBrush="#E1E7F2" Padding="10,5,5,5">
+                                                    <ContentPresenter VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Row" Property="Background" Value="White"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="Row" Property="Background" Value="White"/>
+                                                        <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Blue}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderThickness" Value="2"/></Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Width="24" Height="27" MinHeight="0" Padding="0" VerticalAlignment="Center"
+                                                Click="HideTask" Style="{StaticResource Quiet}" AutomationProperties.Name="{ui:Loc HideTab}"
+                                                ToolTip="{ui:Loc HideTab}">
+                                            <Path Data="M0 0 L9 9 M0 9 L9 0" Stroke="{StaticResource Muted}" StrokeThickness="1.45"/>
+                                        </Button>
+                                        <StackPanel ToolTip="{Binding Caption}">
+                                            <TextBlock Text="{Binding Tab}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                                                       FontSize="13" Foreground="{StaticResource Ink}"/>
+                                            <DockPanel Margin="0,4,0,0">
+                                                <Ellipse Width="7" Height="7" Fill="{Binding Color}"/>
+                                                <TextBlock Text="{Binding TabState}" FontSize="11" Margin="6,0,0,0" TextTrimming="CharacterEllipsis"
+                                                           Foreground="{Binding Color}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                    <Grid Grid.Row="1" x:Name="OverviewPanel" Visibility="Collapsed">
+                        <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition/></Grid.RowDefinitions>
+                        <DockPanel Margin="5,0,6,5">
+                            <TextBlock x:Name="ModeLabel" Style="{StaticResource Subtle}" DockPanel.Dock="Right"/>
+                            <TextBlock x:Name="OverviewTitle" Style="{StaticResource Title}" FontSize="16"/>
+                        </DockPanel>
+                        <ItemsControl Grid.Row="1" x:Name="OverviewCards" Margin="-5,0,-5,-5">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><UniformGrid Columns="2" Rows="2"/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Click="OpenCard" Margin="5" AutomationProperties.Name="{Binding Title}" Cursor="Hand">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Style="{StaticResource Card}" Padding="13,10" x:Name="Outline">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Outline" Property="BorderBrush" Value="{StaticResource Blue}"/></Trigger>
+                                                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Outline" Property="BorderThickness" Value="2"/></Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <DockPanel>
+                                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,7">
+                                                <TextBlock Text="{Binding Status}" Foreground="{Binding Color}" DockPanel.Dock="Right" FontSize="12"/>
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Ink}"/>
+                                            </DockPanel>
+                                            <DockPanel DockPanel.Dock="Bottom" Margin="0,7,0,0">
+                                                <TextBlock Text="{Binding Time}" DockPanel.Dock="Right" Style="{StaticResource Subtle}" FontSize="12"/>
+                                                <TextBlock Text="{Binding Queue}" Style="{StaticResource Subtle}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                            <Grid>
+                                                <Border Background="{StaticResource Paper}" CornerRadius="8"/>
+                                                <Image Source="{Binding Image}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                <TextBlock Text="{Binding Hint}" TextAlignment="Center" TextWrapping="Wrap" Style="{StaticResource Subtle}" Margin="6"/>
+                                            </Grid>
+                                        </DockPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Grid>
+                    <Border x:Name="DetailsPanel" Grid.Row="1" Style="{StaticResource Card}">
+                        <Grid Margin="18,0,18,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="62"/><RowDefinition Height="Auto"/>
+                                <RowDefinition/><RowDefinition Height="49"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel x:Name="TaskActions" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                <Button x:Name="PauseButton" Click="TaskCommand" Padding="13,0"/>
+                                <Button x:Name="TakeButton" Style="{StaticResource Primary}" Content="{ui:Loc Takeover}" Click="TaskCommand" Margin="9,0"/>
+                                <Button x:Name="EndButton" Foreground="{StaticResource Red}" Style="{StaticResource Quiet}"
+                                        Content="{ui:Loc EndTask}" Click="TaskCommand"/>
+                                <Button x:Name="More" Content="•••" ToolTip="{ui:Loc MoreActions}" AutomationProperties.Name="{ui:Loc MoreActions}"
+                                        Style="{StaticResource Quiet}" Click="MoreActions">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem x:Name="PrivateButton" Header="{ui:Loc PrivateControl}" ToolTip="{ui:Loc PrivateHint}" Click="TaskCommand"/>
+                                            <MenuItem x:Name="HistoryButton" Header="{ui:Loc History}" Click="ReviewActivity"/>
+                                            <Separator/>
+                                            <MenuItem x:Name="PopOut" Header="{ui:Loc PopOutTask}" Click="PinTask"/>
+                                            <MenuItem x:Name="Pin" Header="{ui:Loc PinTask}" Click="PinTask"/>
+                                            <MenuItem x:Name="Full" Header="{ui:Loc FullTask}" Click="PinTask"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                <TextBlock x:Name="TaskTitle" Style="{StaticResource Title}"/>
+                                <Border Margin="12,0,0,0" CornerRadius="9" Background="{StaticResource Paper}" Padding="9,4">
+                                    <TextBlock x:Name="TaskStatus" FontSize="12" FontWeight="SemiBold"/>
+                                </Border>
+                            </StackPanel>
+                            <Border x:Name="RequestBar" Grid.Row="1" Background="#FFF4DF" CornerRadius="9" Padding="14,6" Margin="0,0,0,7" Visibility="Collapsed">
+                                <DockPanel>
+                                    <Button x:Name="RejectRequest" DockPanel.Dock="Right" Visibility="Collapsed" Style="{StaticResource Quiet}" MinHeight="29"
+                                            Click="TaskCommand" Content="{ui:Loc RejectRequest}" Foreground="{StaticResource Amber}" Margin="8,0,0,0"/>
+                                <ScrollViewer x:Name="RequestScroll" MaxHeight="38" VerticalScrollBarVisibility="Auto" Focusable="False">
+                                    <TextBlock x:Name="HelpText" Foreground="#8B4D0D" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                            <Grid Grid.Row="2" x:Name="PreviewArea">
+                                <Border x:Name="PreviewSurface" CornerRadius="12" Background="#F0F4FB"/>
+                                <Grid x:Name="PreviewViewport" Background="Transparent" ClipToBounds="True" Margin="2">
+                                    <Image x:Name="FrameImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                           IsHitTestVisible="False" AutomationProperties.Name="{ui:Loc ReadOnly}"/>
+                                    <TextBlock x:Name="PreviewPercent" Style="{StaticResource PreviewScale}"/>
+                                </Grid>
+                                <TextBlock x:Name="PreviewHint" Text="{ui:Loc WaitingPreview}" Foreground="{StaticResource Muted}"
+                                           VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="12,0" IsHitTestVisible="False"/>
+                            </Grid>
+                            <DockPanel Grid.Row="3">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <StackPanel.Resources>
+                                        <Style TargetType="Button" BasedOn="{StaticResource Quiet}">
+                                            <Setter Property="MinHeight" Value="32"/><Setter Property="FontSize" Value="12"/>
+                                            <Setter Property="Padding" Value="9,0"/>
+                                        </Style>
+                                    </StackPanel.Resources>
+                                    <Button x:Name="SwitchDesktop" Click="ActivateTask" Content="{ui:Loc SwitchDesktop}"/>
+                                    <Button x:Name="ExpandPreview" Click="PinTask" Content="{ui:Loc DeskFull}" ToolTip="{ui:Loc PreviewGestures}"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TaskDetail" Style="{StaticResource Subtle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+                <DockPanel Grid.Row="3" Margin="32,0,32,0" LastChildFill="True">
+                    <Path Style="{StaticResource Symbol}" Stroke="#697F9E" StrokeThickness="1.45" Data="M10 1 L17 4 V9 Q17 15 10 19 Q3 15 3 9 V4 Z M7 10 L9 12 13 8"/>
+                    <TextBlock x:Name="Footer" Style="{StaticResource Subtle}" FontSize="12" Margin="8,0,14,0" Text="{ui:Loc Footer}"/>
+                </DockPanel>
+                <Border x:Name="Activity" Background="#4B142341" Visibility="Collapsed" Grid.RowSpan="4" KeyboardNavigation.TabNavigation="Cycle"
+                        WindowChrome.IsHitTestVisibleInChrome="True" MouseLeftButtonDown="HideActivity">
+                    <Border Style="{StaticResource Card}" Margin="24" HorizontalAlignment="Right" Width="420" Padding="22,12">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,6,0,14">
+                                <Button DockPanel.Dock="Right" Content="{ui:Loc Done}" Click="HideActivity" Style="{StaticResource Quiet}"/>
+                                <TextBlock Style="{StaticResource Title}" Text="{ui:Loc History}"/>
+                            </DockPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <TextBlock x:Name="ActivityText" TextWrapping="Wrap" Foreground="{StaticResource Ink}" LineHeight="24"/>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                </Border>
+                <Grid x:Name="OptionsDrawer" Grid.RowSpan="4" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+                    <Border Background="#4B142341" MouseLeftButtonDown="CloseDrawer" WindowChrome.IsHitTestVisibleInChrome="True"/>
+                    <Border HorizontalAlignment="Right" Width="435" Background="White" Padding="26,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Height="74">
+                                <Button x:Name="Done" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Foreground="{StaticResource Blue}"
+                                        VerticalAlignment="Center" Click="CloseDrawer" Content="{ui:Loc Done}"/>
+                                <TextBlock x:Name="DrawerTitle" Text="{ui:Loc Options}" Style="{StaticResource Title}"/>
+                            </DockPanel>
+                            <ScrollViewer DockPanel.Dock="Top" x:Name="SettingsNotice" Visibility="Collapsed" MaxHeight="84"
+                                          VerticalScrollBarVisibility="Auto" Background="{StaticResource BlueTint}" Margin="0,0,0,12">
+                                <TextBlock x:Name="SettingsResult" Margin="12,8" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            </ScrollViewer>
+                            <ScrollViewer x:Name="PreferencesScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,10,20">
+                                <StackPanel>
+                                    <StackPanel x:Name="AppPanel">
+                                        <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Text="{ui:Loc AllowedHint}" Margin="0,0,0,8"/>
+                                        <ListBox x:Name="AllowedList" SelectionChanged="SelectAllowed" Height="156" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                  AutomationProperties.Name="{ui:Loc AllowedTitle}">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <DockPanel ToolTip="{Binding Exe}">
+                                                        <Image Width="20" Height="20" Source="{Binding Image}" Margin="0,0,8,0"/>
+                                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                        <CheckBox x:Name="AppAuto" Content="{ui:Loc AutoApp}" Click="UpdateAllowed"
+                                                  IsEnabled="False" Margin="0,10,0,8"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="AppAdd" Content="{ui:Loc AddApp}" Click="UpdateAllowed" Padding="10,0"/>
+                                            <Button x:Name="AppRemove" Content="{ui:Loc RemoveApp}" Click="UpdateAllowed"
+                                                    IsEnabled="False" Margin="6,0" Padding="10,0"/>
+                                            <Button x:Name="AppStart" Content="{ui:Loc RunApp}" Click="UpdateAllowed"
+                                                    Style="{StaticResource Primary}" Padding="10,0" IsEnabled="False"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <StackPanel x:Name="GeneralPanel">
+                                        <TextBlock Style="{StaticResource Title}" Text="{ui:Loc General}"/>
+                                        <CheckBox x:Name="AutoOpen" Content="{ui:Loc AutoOpen}" Margin="0,18"/>
+                                        <TextBlock Text="{ui:Loc Resolution}" Margin="0,0,0,7"/>
+                                        <ComboBox Height="34" x:Name="Resolution" SelectedIndex="0">
+                                            <ComboBoxItem Content="{ui:Loc FollowScreen}"/>
+                                            <ComboBoxItem Content="{ui:Loc CustomSize}"/>
+                                        </ComboBox>
+                                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                            <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=Resolution}" Value="1">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger></Style.Triggers>
+                                            </Style></StackPanel.Style>
+                                            <TextBox x:Name="PixelWidth" Width="100" MaxLength="4" Padding="6"/>
+                                            <TextBlock Text=" × " VerticalAlignment="Center"/>
+                                            <TextBox x:Name="PixelHeight" Width="100" MaxLength="4" Padding="6"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{ui:Loc LanguageSetting}" Margin="0,18,0,7"/>
+                                        <ComboBox Height="34" x:Name="LanguageChoice" SelectedIndex="0">
+                                            <ComboBoxItem Content="{ui:Loc DefaultLanguage}"/>
+                                            <ComboBoxItem Content="简体中文"/>
+                                            <ComboBoxItem Content="English"/>
+                                        </ComboBox>
+                                        <Expander x:Name="AgentPanel" Expanded="RefreshAgent" Header="{ui:Loc AgentAccess}" Margin="0,22,0,0">
+                                            <StackPanel Margin="0,10,0,0">
+                                                <TextBlock Text="{ui:Loc AgentHint}" Style="{StaticResource Subtle}" TextWrapping="Wrap"/>
+                                                <TextBox x:Name="McpPath" IsReadOnly="True" TextWrapping="Wrap" Padding="6" Margin="0,10"
+                                                         AutomationProperties.Name="{ui:Loc AgentAccess}"/>
+                                                <ComboBox x:Name="AgentFormat" Height="34" SelectionChanged="UpdateConfig"
+                                                          AutomationProperties.Name="{ui:Loc AgentAccess}">
+                                                    <ComboBoxItem Content="{ui:Loc GenericConfig}"/>
+                                                    <ComboBoxItem Content="OpenCode v2 · JSON"/>
+                                                    <ComboBoxItem Content="Codex · TOML"/>
+                                                    <ComboBoxItem Content="{ui:Loc SharedConfig}"/>
+                                                </ComboBox>
+                                                <DockPanel Margin="0,10,0,6">
+                                                    <Button DockPanel.Dock="Right" Click="ChooseAgentFile" Content="{ui:Loc ChooseAgentFile}" Padding="8,0" Margin="6,0,0,0"/>
+                                                    <TextBox x:Name="AgentFile" Padding="5" TextWrapping="Wrap" IsReadOnly="True"
+                                                             AutomationProperties.Name="{ui:Loc ChooseAgentFile}"/>
+                                                </DockPanel>
+                                                <TextBlock x:Name="AgentState" TextWrapping="Wrap" Margin="0,2,0,8" AutomationProperties.LiveSetting="Polite"/>
+                                                <UniformGrid Columns="3">
+                                                    <Button x:Name="AddAgent" Content="{ui:Loc AddAgent}" Click="ChangeAgent" Padding="4,0" IsEnabled="False"/>
+                                                    <Button x:Name="RemoveAgent" Content="{ui:Loc RemoveAgent}" Click="ChangeAgent" Padding="4,0" Margin="4,0" IsEnabled="False"/>
+                                                    <Button Content="{ui:Loc RefreshAgent}" Click="RefreshAgent" Padding="4,0"/>
+                                                </UniformGrid>
+                                                <TextBox x:Name="AgentConfig" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="155"
+                                                         VerticalScrollBarVisibility="Auto" FontFamily="Consolas" Padding="6" Margin="0,8"
+                                                         AutomationProperties.Name="{ui:Loc CopyConfig}"/>
+                                                <UniformGrid Columns="2">
+                                                    <Button Content="{ui:Loc CopyConfig}" Click="CopyAgentText" Margin="0,0,4,0"/>
+                                                    <Button Content="{ui:Loc CopySkill}" Click="CopyAgentText" Margin="4,0,0,0" x:Name="CopyAgentPrompt"/>
+                                                </UniformGrid>
+                                                <TextBlock Text="{ui:Loc AgentTasks}" FontWeight="SemiBold" Margin="0,16,0,4"/>
+                                                <TextBlock x:Name="AgentStatus" TextWrapping="Wrap" Style="{StaticResource Subtle}"/>
+                                            </StackPanel>
+                                        </Expander>
+                                        <Expander Header="{ui:Loc Advanced}" Margin="0,24,0,0">
+                                            <StackPanel Margin="0,12,0,0">
+                                                <Button x:Name="Diagnosis" Click="ShowDiagnostics" Content="{ui:Loc Diagnostics}"/>
+                                                <Button Margin="0,8" Click="OpenLog" Content="{ui:Loc ViewLog}"/>
+                                                <Button x:Name="ManualButton" Click="StartHost" Content="{ui:Loc Manual}"/>
+                                                <Button x:Name="Restore" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="0,4,0,0"
+                                                        Foreground="{StaticResource Blue}" Click="ChangeLoginData" Content="{ui:Loc RestoreStartup}"/>
+                                                <Border Height="1" Background="{StaticResource Line}" Margin="0,18"/>
+                                                <TextBlock Text="{ui:Loc SavedGroup}" FontSize="15" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{ui:Loc SavedHint}" Style="{StaticResource Subtle}" Margin="0,7,0,14"/>
+                                                <Button x:Name="Saved" Content="{ui:Loc UseSaved}" Click="StartHost" Height="42"/>
+                                                <Button x:Name="Fallback" Margin="0,10,0,0" Padding="10,8" Click="StartHost">
+                                                    <TextBlock Text="{ui:Loc Fallback}" TextAlignment="Center" TextWrapping="Wrap"/>
+                                                </Button>
+                                                <Button Foreground="{StaticResource Red}" Style="{StaticResource Quiet}" x:Name="Forget" Click="ChangeLoginData" Margin="0,8,0,0"
+                                                        Content="{ui:Loc Forget}"/>
+                                                <TextBlock x:Name="VersionText" Style="{StaticResource Subtle}" Margin="0,14"/>
+                                            </StackPanel>
+                                        </Expander>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Border>
+        <ui:ActionPrompt x:Name="Confirmation"/>
+    </Grid>
+</ui:DeskWindow>

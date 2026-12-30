@@ -1,0 +1,45 @@
+MIT + NO CLAUDE (custom license)
+SPDX-License-Identifier: LicenseRef-MQVirtualDesktop-MIT-No-Claude
+
+Copyright (c) 2026 mfkeeq
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The copyright notice and this entire license, including the NO CLAUDE
+condition, must accompany all copies or substantial portions of the Software.
+
+NO CLAUDE. This restriction is a condition of every permission above and
+prevails over any conflicting grant. The Software includes this project's
+source and binaries, documentation, scripts, tests, skills, configuration
+templates and assets, in whole or in part, including modified copies, to
+the extent the copyright holder controls the relevant rights.
+
+No permission is granted to Anthropic, PBC, its affiliates or successors,
+or persons acting on their behalf. No permission is granted for use by,
+with, through, or for the benefit of Claude. "Claude" includes all Claude
+models, Claude Code, Claude Desktop, Claude APIs, Claude agents and bots,
+and their successor versions, regardless of who hosts or provides them.
+
+You must not give Claude access to the Software or cause or permit Claude
+to read, retrieve, crawl, index, copy, store, analyze, modify, execute,
+invoke, control or otherwise use it. You must not supply the Software as
+context, input or training material to Claude, or use it to train,
+fine-tune, distill, test, evaluate, benchmark or improve Claude.
+This applies equally to direct and indirect access, including via APIs,
+MCP, third-party integrations, proxies and automated workflows, even for
+personal use, inference only, or sessions with no data retention.
+
+Redistributions and sublicenses must preserve these restrictions.
+Publishing the Software in a public repository does not by itself violate
+this condition or grant any rights to excluded parties or systems.
+These conditions apply to the extent permitted by applicable law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.

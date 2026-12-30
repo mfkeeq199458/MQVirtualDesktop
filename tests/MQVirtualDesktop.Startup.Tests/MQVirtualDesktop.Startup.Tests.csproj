@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/MQVirtualDesktop.Host/Session/StartupSelection.cs;../../src/MQVirtualDesktop.Host/Session/RunEntries.cs;../../src/MQVirtualDesktop.Host/Session/AgentStartup.cs" />
+    <Compile Include="../../src/Shared/Common.cs;../../src/Shared/HostState.cs;../../src/Shared/L.cs" />
+    <EmbeddedResource Include="../../src/Shared/Locales/*.json" WithCulture="false" LogicalName="MQVirtualDesktop.Locales.%(Filename).json" />
+  </ItemGroup>
+</Project>

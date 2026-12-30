@@ -1,0 +1,20 @@
+<Grid x:Class="MQVirtualDesktop.ActionPrompt" x:ClassModifier="internal"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:MQVirtualDesktop"
+      Background="#63132744" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle"
+      WindowChrome.IsHitTestVisibleInChrome="True">
+    <Border MaxWidth="438" Padding="25,22" CornerRadius="16" Background="White" VerticalAlignment="Center">
+        <StackPanel>
+            <TextBlock x:Name="Subject" Style="{DynamicResource Title}" TextTrimming="CharacterEllipsis"/>
+            <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto" Margin="0,13,0,22">
+            <TextBlock x:Name="Question" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" LineHeight="23"
+                       AutomationProperties.LiveSetting="Assertive"/>
+            </ScrollViewer>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="Back" Content="{ui:Loc BackToControl}" MinWidth="95" Click="Choose" Margin="0,0,10,0" Visibility="Collapsed"/>
+                <Button x:Name="Decline" Content="{ui:Loc Cancel}" MinWidth="85" Click="Choose" Margin="0,0,10,0"/>
+                <Button x:Name="Approve" Style="{DynamicResource Primary}" MinWidth="100" Click="Choose"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Grid>

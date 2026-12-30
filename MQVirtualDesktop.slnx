@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="src/MQVirtualDesktop.Client/MQVirtualDesktop.Client.csproj" />
+  <Project Path="src/MQVirtualDesktop.Host/MQVirtualDesktop.Host.csproj" />
+  <Folder Name="/Tests/">
+    <Project Path="tests/MQVirtualDesktop.Offline.Tests/MQVirtualDesktop.Offline.Tests.csproj" />
+    <Project Path="tests/MQVirtualDesktop.Host.Tests/MQVirtualDesktop.Host.Tests.csproj" />
+    <Project Path="tests/MQVirtualDesktop.Startup.Tests/MQVirtualDesktop.Startup.Tests.csproj" />
+  </Folder>
+</Solution>

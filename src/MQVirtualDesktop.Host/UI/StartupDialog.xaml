@@ -1,0 +1,44 @@
+<ui:DeskWindow x:Class="MQVirtualDesktop.StartupDialog" x:ClassModifier="internal"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:MQVirtualDesktop"
+    Title="{ui:Loc SelectStartup}" Width="730" Height="595" MinWidth="566" MinHeight="454">
+    <Border Style="{StaticResource Frame}" Background="White">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Height="62">
+                <Control Template="{StaticResource WindowButtons}" DockPanel.Dock="Right" Focusable="False"/>
+                <Image Width="30" Margin="22,0,12,0" Source="{StaticResource Brand}"/>
+                <TextBlock Style="{StaticResource Title}" FontSize="17" Text="{ui:Loc SelectStartup}"/>
+            </DockPanel>
+            <Border DockPanel.Dock="Top" Margin="22,6,22,15" Background="#FFF5DF" Padding="15,11" CornerRadius="9">
+                <TextBlock Foreground="#804811" TextWrapping="Wrap" FontSize="13" LineHeight="20" Text="{ui:Loc StartupWarning}"/>
+            </Border>
+            <Border DockPanel.Dock="Top" Margin="22,0,22,12" Background="{StaticResource Paper}"
+                    BorderThickness="1" BorderBrush="{StaticResource Line}" CornerRadius="9" Height="40" Padding="12,0">
+                <DockPanel>
+                    <Path Style="{StaticResource Symbol}" Stroke="{StaticResource Muted}" Margin="0,0,9,0"
+                          Data="M14 8 A6 6 0 1 1 2 8 A6 6 0 1 1 14 8 M13 13 L18 18"/>
+                    <Grid>
+                        <TextBlock x:Name="SearchHint" Text="{ui:Loc StartupFilter}" Style="{StaticResource Subtle}" IsHitTestVisible="False"/>
+                        <TextBox x:Name="Search" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center"
+                                 AutomationProperties.Name="{ui:Loc StartupFilter}" TextChanged="Filter"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
+            <Border DockPanel.Dock="Bottom" Padding="22,14" Background="{StaticResource Paper}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+                <DockPanel>
+                    <Button x:Name="Apply" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{ui:Loc ConfirmStartup}" Click="Confirm"/>
+                    <Button DockPanel.Dock="Right" IsCancel="True" Margin="0,0,9,0" Content="{ui:Loc Cancel}"/>
+                    <TextBlock x:Name="Count" Style="{StaticResource Subtle}" AutomationProperties.LiveSetting="Polite"/>
+                    <Button x:Name="Clear" Style="{StaticResource Quiet}" Content="{ui:Loc FilterClear}" Foreground="{StaticResource Blue}"
+                            Margin="5,0" HorizontalAlignment="Left" Click="ClearAll"/>
+                </DockPanel>
+            </Border>
+            <Grid Margin="22,0,22,14">
+                <TextBlock x:Name="Empty" Text="{ui:Loc EmptyStartup}" HorizontalAlignment="Center" Style="{StaticResource Subtle}"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel x:Name="Items"/>
+                </ScrollViewer>
+            </Grid>
+        </DockPanel>
+    </Border>
+</ui:DeskWindow>

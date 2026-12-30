@@ -1,0 +1,17 @@
+<Project>
+  <PropertyGroup>
+    <Product>MQ Virtual Desktop</Product>
+    <Version>1.0.1</Version>
+    <ApplicationIcon>../Shared/Assets/MQVirtualDesktop.ico</ApplicationIcon>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Deterministic>true</Deterministic>
+    <RootNamespace>MQVirtualDesktop</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/*.cs" />
+    <EmbeddedResource Include="../Shared/Locales/*.json" WithCulture="false" LogicalName="MQVirtualDesktop.Locales.%(Filename).json" />
+  </ItemGroup>
+</Project>

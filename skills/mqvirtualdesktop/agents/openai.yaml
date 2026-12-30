@@ -1,0 +1,6 @@
+interface:
+  display_name: "MQ虚拟桌面"
+  short_description: "在当前对话所属的 Windows 后台区域操作应用、检查结果和请求协助"
+  default_prompt: "使用 $mqvirtualdesktop 查看当前后台任务的窗口并核对状态。"
+policy:
+  allow_implicit_invocation: false
