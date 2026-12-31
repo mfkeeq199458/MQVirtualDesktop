@@ -1,32 +1,43 @@
 # MQ Virtual Desktop for Windows
 
-Let Codex operate apps on a separate desktop while you keep working on yours.
+Let Codex operate Windows apps on a separate desktop while you keep working on yours. MQ runs in a local Windows child session, so you don't need a virtual machine.
 
-[Download for Windows x64](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest) · [Quick start](#initial-setup-and-manual-use) · [Connect Codex](#connect-codex) · [中文](README.md)
+**[Download for Windows x64](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)** · [Quick start](#initial-setup-and-manual-use) · [Connect Codex](#connect-codex) · [User guide](UserGuide.md) · [中文](README.md)
 
-[![Windows CI](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/build.yml)
-[![Tests](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml)
-[![CodeQL](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/security.yml)
 [![Release](https://img.shields.io/github/v/release/mfkeeq199458/MQVirtualDesktop)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/mfkeeq199458/MQVirtualDesktop/total)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases)
-[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)
-[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![Windows CI](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/build.yml)
+[![CodeQL](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/security.yml)
 
-MQ Virtual Desktop runs apps in a Windows child session on your PC. Use the desktop manually or connect AI agents to the built-in **MCP server** for computer use, desktop automation and GUI testing. No separate virtual machine is required.
-
-Each AI conversation can manage its own task. Watch **up to four tasks** live while MQ queues mouse and keyboard input one action at a time.
+Use the desktop manually or connect AI agents to the built-in **Windows MCP server** for computer use, desktop automation and GUI testing. In Parallel mode you can monitor **up to four tasks** from separate conversations. MQ queues mouse and keyboard input one action at a time.
 
 ![Parallel mode showing four ready tasks, each with a read-only preview and an input queue](images/overview-en.jpg)
 
-Both screenshots show an earlier preview build on Windows 10 x64 build 19044. The four windows above are built-in test apps running in a real child session. Their titles are in Chinese. Select a card to see the task or press **Ctrl+1** through **Ctrl+4** to switch areas. Closing a tab leaves its task running.
+*Four built-in test windows running in a Windows child session. Both screenshots show an early preview on Windows 10 x64 build 19044.* [See multiple windows, full screen and zoom](UserGuide.md#read-only-preview-screenshots)
 
-In a task's read-only preview, double-click or press **F11** to toggle full screen. Press **Esc** to exit full screen. Hold **Ctrl** and scroll to zoom, drag with the middle mouse button to pan, and press **Ctrl+0** to fit the image. Choose **••• → Open in new window** to watch several tasks at once. [See full screen, zoom, pan and multiple windows in action](UserGuide.md#read-only-preview-screenshots).
+## Initial setup and manual use
 
-> **Save your work on the main desktop first.** Both sessions share your Windows account, files, network and some single-instance apps. Have a backup connection ready if you work remotely.
+You need Windows x64, local RDP ActiveX and support for Windows child sessions. **The portable build includes the .NET 10 Desktop Runtime.**
+
+> **Save your work on the main desktop first.** Both sessions share your account, files, network and some single-instance apps. Run only trusted software. Remote access may disconnect, so have a backup connection ready.
+
+1. From the [latest stable release](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest), download the ZIP ending in **`-win-x64.zip`** and `SHA256SUMS.txt`. The `-source.zip` archive contains the source code.
+2. In PowerShell, run `Get-FileHash -Algorithm SHA256 .\filename.zip` with the actual ZIP name. Compare the hash with the entry for that file in the manifest. Once they match, extract the entire ZIP.
+3. **For manual use**, open `MQVirtualDesktop.Host.exe`, choose whether to start automatically next time and select **Start desktop**. No AI client is required. **For Codex**, go straight to the next section. The test desktop starts on demand.
+
+If Windows child sessions are disabled, choosing **Allow and continue** in the local prompt changes a system setting and may require administrator approval. Cancelling stops this attempt. With MCP, the AI must explain the change and obtain consent for this attempt before calling `enable_child_sessions`, then wait for local confirmation. The tool starts no application. The setting stays enabled after MQ exits.
+
+<details>
+<summary>View the start screen or build from source</summary>
+
+![Start screen with Round-robin, Parallel and automatic startup options](images/start-en.jpg)
+
+To build from source, install the .NET 10 SDK and double-click [一键编译.cmd](一键编译.cmd) in the project root. Keep the entire `build\MQVirtualDesktop` folder together. Locally compiled builds require the .NET 10 Desktop Runtime. Building the project does not install MQ or sign you in.
+
+</details>
 
 ## Connect Codex
 
-After extracting the ZIP, add this entry to your Codex `config.toml` or update the existing entry. Replace `command` with the full path to `MQVirtualDesktop.exe`. Use one MCP process per conversation.
+Add or update this entry in your Codex `config.toml`. Set `command` to the full path of **`MQVirtualDesktop.exe`**, keeping the single quotes. Use one MCP process per conversation.
 
 ```toml
 [mcp_servers.mqvirtualdesktop]
@@ -34,34 +45,43 @@ command = 'C:\Tools\MQVirtualDesktop\MQVirtualDesktop.exe'
 args = ["mcp"]
 ```
 
-Once the configuration takes effect, try this read-only task. Replace the path with a local folder that contains no sensitive data.
+Reload the MCP configuration. Use a trusted client because screenshots, interface text and paths may reach the client and its model provider. If you have manual control of the test desktop, release it first.
 
-> Use mqvirtualdesktop to open `C:\Reports` on the test desktop. Select all visible items in the folder and report the selection count. Do not open or modify any files.
+### Test the connection with the included images
 
-The desktop starts on demand. For a GUI test, ask Codex to launch your app and report which buttons are enabled in its settings window.
+First, ask Codex to check the MCP connection without signing in to the test desktop.
 
-[Release notes (Chinese)](CHANGELOG.md) · [User guide](UserGuide.md) · [中文使用说明](使用说明.md) · [Optional skill](skills/mqvirtualdesktop/SKILL.md)
+> Call only the `status` tool on mqvirtualdesktop. Report the current state and next step. Do not start the desktop or change any settings.
 
-## Initial setup and manual use
+`Available` means you can try starting the desktop. `Connected` with `ready=true` means it is ready. Replace the path below with the path to the extracted `images` folder, then send this second prompt.
 
-Download the ZIP ending in `-win-x64.zip` from the [latest stable release](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest). Extract the entire archive and open `MQVirtualDesktop.Host.exe`. The portable build includes the .NET 10 Desktop Runtime. Compare `Get-FileHash -Algorithm SHA256 .\filename.zip` with the matching checksum manifest.
+> Use mqvirtualdesktop to open `C:\Tools\MQVirtualDesktop\images` on the test desktop. Select all items in the file list. Use `inspect(document=true)` to verify the folder path and selection count. Report both values and finish the task normally. Do not open or modify any files.
 
-1. Use Windows x64 with the local RDP ActiveX control. Locally compiled builds require the .NET 10 Desktop Runtime.
-2. If building from source, install the .NET 10 SDK and double-click [一键编译.cmd](一键编译.cmd). Keep the entire `build\MQVirtualDesktop` folder together. It includes the programs, sign-out script, both guides, offline images, release notes and license. Skip this step if you already have a complete program folder.
-3. Run `MQVirtualDesktop.Host.exe`. Choose whether to start automatically next time, then select **Start desktop**. If startup is blocked, run `.\MQVirtualDesktop.exe doctor` in PowerShell from the program folder.
-4. Open a trusted app on the test desktop or register a local program under **Apps**. You can work manually without an AI client.
+**Expected result** — In a fresh copy of the 1.0.3 portable build, `document.location` should point to that `images` folder and `document.selectedCount` should be **4**. The source tree contains a different number of images.
 
-If Windows child sessions are disabled, choose **Allow and continue** in the local prompt. This changes a system setting and may require administrator approval. Cancelling stops this attempt. With MCP, the AI must explain the change and obtain consent before calling `enable_child_sessions`. The tool starts no application. The setting stays enabled after MQ exits.
+For a first GUI test, ask Codex to launch your app, report which buttons in its settings window are enabled or disabled, and close the window without saving changes.
 
-**Settings → Prevent automatic sleep during AI tasks** is off by default. It applies to active AI tasks, including long waits for an export. It allows the display to turn off and permits manual sleep. See `status` → `lifetime.power` for the request state. Locking pauses input and releases the request. On unlock MQ checks the original session and tasks. In the original chat, use `list_windows` then `inspect` with fresh references. Review uncertain results without replaying actions. Sleep, disconnects and manual pauses may need manual recovery.
+[MCP tool reference](UserGuide.md#mcp-tool-reference) · [Optional Codex skill](skills/mqvirtualdesktop/SKILL.md) · [Release notes (Chinese)](CHANGELOG.md) · [中文使用说明](使用说明.md)
 
-![Start screen with Round-robin, Parallel and automatic startup options](images/start-en.jpg)
+## FAQ
+
+**What if startup fails?** Open PowerShell in the program folder and run `.\MQVirtualDesktop.exe doctor`. [Sign-in, settings and troubleshooting](UserGuide.md#sign-in-settings-and-troubleshooting)
+
+**Will the agent take over my mouse?** MQ sends input to the test desktop. You can keep using your keyboard and mouse on the main desktop. Both sessions share your account, so some single-instance apps may affect a program already open on your main desktop.
+
+**Can four tasks send input at once?** Up to four tasks can run in the same child session. Mouse and keyboard actions run in sequence. Press **Ctrl+1** through **Ctrl+4** to switch areas. Closing a tab leaves its task running.
+
+**How do I zoom or watch several windows?** In a read-only preview, double-click or press **F11** to toggle full screen. Press **Esc** to exit full screen. Hold **Ctrl** and scroll to zoom, drag with the middle mouse button to pan, and press **Ctrl+0** to fit the image. Choose **••• → Open in new window** to watch a task separately.
+
+**Can the agent keep working when I lock Windows?** Locking pauses input. On unlock MQ checks the original session and tasks. In the original chat, use `list_windows` then `inspect` with fresh references. Verify the last result before continuing. [Help, reconnection and shutdown](UserGuide.md#help-reconnection-and-shutdown)
+
+**Can I prevent sleep during long tasks?** Enable **Settings → Prevent automatic sleep during AI tasks**. It is off by default. The display can still turn off and manual sleep remains available. Locking releases the request. Check `lifetime.power` in the `status` response.
 
 ## Connect an AI client (optional)
 
-Use **Settings → Copy MCP configuration** and give the JSON to a trusted agent or [configure the client manually](UserGuide.md). Specify a local executable or folder by full path. Enable automatic startup separately in **Apps**. Release manual control if active. Screenshots, interface text and paths may reach the client and its model provider.
+For other clients, choose **Settings → Copy MCP configuration** in MQ and give the JSON to a trusted client, or [configure the client manually](UserGuide.md#connect-an-ai-agent-optional). Specify a local executable or folder by full path. Enable automatic startup separately in **Apps**.
 
-Use `MQVirtualDesktop.exe mcp` for one process per conversation. A shared process uses `mcp --shared` and requires a unique `threadId` or `mqvirtualdesktop/sessionId` for each conversation on every call.
+Use `MQVirtualDesktop.exe mcp` for one process per conversation. A shared process uses `mcp --shared` and requires a unique `threadId` or `mqvirtualdesktop/sessionId` for each conversation on every call. Both modes expose 27 tools by default. Clients supporting conditional schemas can append `--compact` for 18 tools.
 
 ## Choose a mode
 
@@ -72,7 +92,7 @@ Use `MQVirtualDesktop.exe mcp` for one process per conversation. A shared proces
 
 Minimize to step away. After saving, choose **Exit** in the tray to close tasks normally and sign out the test desktop. **Sign out desktop** in the manager is separate. If the host stops responding or exits unexpectedly, verify the session number before using `注销桌面.cmd`.
 
-An MCP-created desktop closes after the last `finish_task` when no user window or blocker remains. Disconnected clients have 15 seconds to reconnect. User-created desktops never sign out automatically when MCP disconnects. The default `mcp` / `mcp --shared` preserves legacy calls (27 tools). Clients supporting conditional schemas can append `--compact` (18 tools).
+An MCP-created desktop closes after the last `finish_task` when no user window or blocker remains. Disconnected clients have 15 seconds to reconnect. User-created desktops never sign out automatically when MCP disconnects.
 
 ## About the project
 
