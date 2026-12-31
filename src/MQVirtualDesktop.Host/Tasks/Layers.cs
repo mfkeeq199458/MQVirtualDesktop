@@ -275,25 +275,49 @@ static partial class Layers
             if (!terminated) return;
             if (used && !SpinWait.SpinUntil(() => layer.ActiveProcesses == 0, 3000))
                 throw new InvalidOperationException(L.Get("CloseFailed"));
-            if (lease)
-            {
-                layer.Run(() =>
-                {
-                    LayerClipboard.Release(ref _active, layer, generation);
-                    if (layer.DesktopId != Guid.Empty) VirtualWorkspace.Release(layer, generation);
-                    return true;
-                });
-            }
-            lock (Gate)
-            {
-                All.Remove(key);
-                if (_holder == key) _holder = null;
-                if (_released == key) _released = null;
-                Tiles.TryRemove(key, out _);
-            }
-            layer.Dispose();
+            ReleaseResources(layer, generation, lease);
         }
         finally { if (lease) Exit(null); }
+    }
+
+    // 正常完成独立于强制结束。排队期间可能换代，拿到输入权后再查空作业；查询失败同样拒绝释放。
+    internal static void ReleaseEmpty(Layer layer, Action guard)
+    {
+        int generation = SessionLink.Connection;
+        Enter(layer.Key, guard: guard);
+        try
+        {
+            lock (Gate)
+            {
+                guard();
+                if (All.GetValueOrDefault(layer.Key) != layer || layer.ActiveProcesses != 0)
+                    throw new InvalidOperationException(L.Get("CloseFailed"));
+            }
+            ReleaseResources(layer, generation, true);
+        }
+        finally { Exit(null); }
+    }
+
+    static void ReleaseResources(Layer layer, int generation, bool lease)
+    {
+        if (lease)
+        {
+            layer.Run(() =>
+            {
+                LayerClipboard.Release(ref _active, layer, generation);
+                if (layer.DesktopId != Guid.Empty) VirtualWorkspace.Release(layer, generation);
+                return true;
+            });
+        }
+        lock (Gate)
+        {
+            var key = layer.Key;
+            All.Remove(key);
+            if (_holder == key) _holder = null;
+            if (_released == key) _released = null;
+            Tiles.TryRemove(key, out _);
+        }
+        layer.Dispose();
     }
 
     [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr job, uint exitCode);

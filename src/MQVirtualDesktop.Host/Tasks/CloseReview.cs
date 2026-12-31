@@ -91,7 +91,7 @@ sealed class CloseReview
         finally { Marshal.FreeHGlobal(data); }
     }
 
-    static Snapshot Capture(Layer area)
+    internal static Snapshot Capture(Layer area, bool checkForeign = false)
     {
         try
         {
@@ -104,7 +104,12 @@ sealed class CloseReview
                 {
                     if (!IsWindowVisible(h)) return true;
                     if (GetWindowThreadProcessId(h, out int pid) == 0) return false;
-                    if (!ids.Contains(pid)) return true;
+                    if (!ids.Contains(pid))
+                    {
+                        // 其他任务的窗口可共存；作业外的应用或归属不明的弹窗不能视作已安全关闭。
+                        return !checkForeign || Containment.InAnyJob(h, out var other) && other != area.Key ||
+                            SessionShutdown.SignOutBlocker(h) == null;
+                    }
                     if (!Layers.StartedByLayer(area, h)) return false;
                     var owner = GetWindow(h, 4);
                     windows.Add(new(h, pid, Containment.Instance(h), owner, owner == 0 ? Guid.Empty : Containment.Instance(owner)));

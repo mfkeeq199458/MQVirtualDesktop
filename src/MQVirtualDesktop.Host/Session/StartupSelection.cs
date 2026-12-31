@@ -79,9 +79,12 @@ sealed class StartupSelection(IRunEntries run, string shortcuts, string director
         }
     }
 
+    const int MaxJournalBytes = 4 * 1024 * 1024;
+
     void WriteJournal(Item[] items, bool replace)
     {
         var bytes = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(items), null, DataProtectionScope.CurrentUser);
+        if (bytes.Length > MaxJournalBytes) throw new InvalidDataException(L.Get("ChangedStartup"));
         string temp = Journal + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -98,6 +101,8 @@ sealed class StartupSelection(IRunEntries run, string shortcuts, string director
     public bool Restore()
     {
         if (!File.Exists(Journal)) return !Pending;
+        if ((File.GetAttributes(Journal) & FileAttributes.ReparsePoint) != 0 || new FileInfo(Journal).Length is <= 0 or > MaxJournalBytes)
+            return false;
         var bytes = ProtectedData.Unprotect(File.ReadAllBytes(Journal), null, DataProtectionScope.CurrentUser);
         var selected = JsonSerializer.Deserialize<Item[]>(bytes) ?? throw new InvalidDataException();
         return Restore(selected, partial: false);

@@ -15,6 +15,7 @@ void Deny(Action action, string name)
     throw new Exception($"未拦截{name}");
 }
 
+LifetimeChecks.Run(Assert);
 var proof = new SessionEvidence(7, 15, 7, 15, true, true, true);
 foreach (var invalid in new[] {
     proof with { Main = 0 }, proof with { Child = 0 }, proof with { Child = 7, AgentSession = 7 },

@@ -26,6 +26,7 @@ static class Agent
                 (string?)st["state"] is not ("connecting" or "connected" or "logged-in")) return false;
             if ((int?)st["childSession"] == self.SessionId)
             {
+                if (self.SessionId <= 0 || (int?)st["parentSession"] is not > 0) return false;
                 // 已在运行的代理不得因为状态文件被替换而改认其他宿主或改变运行模式。
                 if (_hostPid != 0)
                     return (int?)st["pid"] == _hostPid && (long?)st["started"] == _hostStarted &&
@@ -105,6 +106,9 @@ static class Agent
                             (int?)envelope["connection"] is not int connection || envelope["request"] is not JsonObject q)
                             throw new InvalidOperationException(L.Get("HostLost"));
                         var op = (string)q["op"]!;
+                        // 管理器和托盘共用可执行文件，使用权与托盘复核只由本轮父宿主签发。
+                        if (op is "finish_owned" or "finish_reviewed" && (!admin || peer.Id != _hostPid))
+                            throw new InvalidOperationException(L.Get("AgentInvalid"));
                         if (admin && peer.Id == _hostPid && op.StartsWith("host_", StringComparison.Ordinal))
                             result = SessionLink.Handle(op, connection, q);
                         else

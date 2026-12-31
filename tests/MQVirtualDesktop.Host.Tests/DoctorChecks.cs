@@ -5,6 +5,33 @@ static class DoctorChecks
 {
     public static void Run()
     {
+        if (DesktopStartup.ParentStatus(LocalSession.Phase.Unlocked) != null ||
+            DesktopStartup.ParentStatus(LocalSession.Phase.Disconnected)?.State != "Disconnected" ||
+            DesktopStartup.ParentStatus(LocalSession.Phase.Locked)?.State != "Locked" ||
+            DesktopStartup.ParentStatus(LocalSession.Phase.Unknown)?.State != "Unknown")
+            throw new TestFailureException("主会话诊断");
+        string gate = "MQ-Enable-Test-" + Guid.NewGuid().ToString("N");
+        int first = ChildEnable.Exclusive(gate, () =>
+            Task.Run(() => ChildEnable.Exclusive(gate, () => throw new Exception("重复授权"))).GetAwaiter().GetResult());
+        if (first != 1 || ChildEnable.Exclusive(gate, () => 0) != 0) throw new TestFailureException("启用互斥");
+        foreach (var state in new[] { "Unknown", "RdpMissing", "Occupied", "Recovery", "Unsupported", "Available" })
+            if (ChildEnable.Run(() => state, () => true, () => throw new Exception(), () => throw new Exception()) != 1)
+                throw new TestFailureException("不应请求启用");
+        foreach (var mode in new[] { "reject", "lock", "cancel", "failure", "mismatch", "success", "race" })
+        {
+            int calls = 0, checks = 0;
+            bool confirmed = false;
+            int code = ChildEnable.Run(() => ++checks > 1 && mode == "race" || calls > 0 && mode == "success"
+                    ? "Available" : "ChildSessionsDisabled",
+                () => !confirmed || mode != "lock", () => confirmed = mode != "reject",
+                () => { calls++; return mode == "cancel" ? 2 : mode == "failure" ? 1 : 0; });
+            if (code != (mode switch { "success" => 0, "reject" or "cancel" => 2, _ => 1 }) ||
+                calls != (mode is "lock" or "race" or "reject" ? 0 : 1))
+                throw new TestFailureException(mode);
+        }
+        if (ToolCatalog.Validate("enable_child_sessions", new() { ["confirmed"] = true }) == null ||
+            ToolCatalog.Validate("enable_child_sessions", new(), routed: true) == null)
+            throw new TestFailureException("启用操作越界");
         foreach (var (expected, available, connected, occupied, missing, recovery) in new[]
         {
             ("Connected", false, true, true, false, true), ("Available", true, false, false, false, false),

@@ -15,9 +15,11 @@ static class Program
             {
                 case "verify-stdio": Mcp.Run(testing: true); return 0;
                 case "verify-codex": Mcp.Run(testing: true, verifyCodex: true); return 0;
-                case "mcp" when args is ["mcp"] or ["mcp", "--shared"]:
-                    Mcp.Run(shared: args is [_, "--shared"]);
+                case "mcp" when args is [_] or [_, "--shared" or "--compact"] or
+                    [_, "--shared", "--compact"] or [_, "--compact", "--shared"]:
+                    Mcp.Run(shared: args.Contains("--shared"), compact: args.Contains("--compact"));
                     return 0;
+                case "doctor" when args is [_, "--watch-login"]: return LoginChanges.Watch();
                 case "doctor" when args.Length == 1:
                     Console.WriteLine(Doctor.Check().Summary());
                     return 0;

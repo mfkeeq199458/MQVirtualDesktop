@@ -230,13 +230,13 @@ async def check_codex(directory):
         catalog = {tool["name"]: tool for tool in exported}
         if (hello["id"] != 1 or tools["id"] != 2 or info["name"] != "mqvirtualdesktop"
                 or info["version"] != entries[0]["serverInfo"]["version"]
-                or len(catalog) != 25 or len(exported) != 25 or catalog != entries[0]["tools"]):
-            raise RuntimeError("Codex 接收的工具定义与程序导出的 25 项不一致")
+                or len(catalog) != 27 or len(exported) != 27 or catalog != entries[0]["tools"]):
+            raise RuntimeError("Codex 接收的工具定义与程序导出的 27 项不一致")
         environment = await srv.call(thread, "status")
         assert environment["ready"] is False and environment["state"] and environment["next"]
         assert set(environment) == {"state", "ready", "next", "warning"}
         await srv.call(thread, "list_windows", denied="appropriate background session")
-        print("Original Codex stdio OK: skill, 25 exact tool definitions, thread binding, no-session guard")
+        print("Original Codex stdio OK: skill, 27 exact tool definitions, thread binding, no-session guard")
     finally:
         await srv.close()
 

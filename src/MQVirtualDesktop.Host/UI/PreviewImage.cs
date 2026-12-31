@@ -11,6 +11,11 @@ namespace MQVirtualDesktop;
 // 每个窗口只保留一个在途请求。连续静止后降低采样率，指针移动也恢复快速刷新。
 sealed class PreviewRate(int activeMs = 67)
 {
+    // 状态轮询与取图共用判定，未激活的桌面不会发起被动取图。
+    internal static string Hint(bool rotation, bool active, bool switching, bool busy) =>
+        switching ? busy ? "WaitingForIdle" : "Switching" :
+        rotation && !active ? "InactiveFrame" : "WaitingPreview";
+
     public const int MaxRetries = 3;
     int still, failures;
     public bool Accept(string kind)

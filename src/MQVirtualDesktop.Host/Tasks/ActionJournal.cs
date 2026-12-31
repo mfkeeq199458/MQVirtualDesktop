@@ -21,6 +21,9 @@ sealed class ActionJournal
     readonly Lock gate = new();
     readonly Queue<Record> recent = new();
     Record? active;
+    Record? unresolved;
+    public bool NeedsReview { get { lock (gate) return unresolved != null; } }
+    public void Observed() { lock (gate) unresolved = null; }
     JsonObject? lastBatch;
     int? lastNoEffect;
     int repeats;
@@ -29,6 +32,8 @@ sealed class ActionJournal
     {
         lock (gate) return new JsonArray(recent.Select(r => (JsonNode)r.Summary()).ToArray());
     }
+    public JsonObject? Receipt { get { lock (gate) return (unresolved ?? recent.LastOrDefault())?.Summary(); } }
+    public JsonObject? Last { get { lock (gate) return recent.LastOrDefault()?.Summary(); } }
     public JsonObject? Current { get { lock (gate) return active?.Summary(); } }
 
     public JsonObject? LastBatch { get { lock (gate) return lastBatch?.DeepClone().AsObject(); } }
@@ -135,6 +140,9 @@ sealed class ActionJournal
         }
         catch (Exception e)
         {
+            // 后续成功操作不能替代对失败写入的核验。保留到下一次成功检查。
+            lock (gate)
+                if (record.State is "unknown" or "pending") unresolved ??= record;
             e.Data["operationId"] = record.Id;
             e.Data["delivery"] = record.State;
             throw;

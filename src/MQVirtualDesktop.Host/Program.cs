@@ -14,6 +14,13 @@ static class Program
         SetProcessDpiAwarenessContext(new IntPtr(-4));
 
         Application.EnableVisualStyles();
+        if (args is ["enable-child-sessions"])
+        {
+            L.UseHostLanguage(DesktopOptions.Read()?.Language);
+            return ChildEnable.Request();
+        }
+        if (args is ["enable-elevated", var user, var session, var stamp, var token])
+            return ChildEnable.Elevated(user, session, stamp, token);
         bool mcpHost = args is ["mcp-host"];
         if (mcpHost)
         {

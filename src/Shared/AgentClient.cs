@@ -64,8 +64,9 @@ internal sealed class AgentClient(string? expectedLaunch = null, int expectedCon
         _writer = new StreamWriter(p, utf8) { AutoFlush = true, NewLine = "\n" };
     }
 
-    public JsonObject Call(JsonObject request, int connectTimeoutMs = 2000, int? responseTimeoutMs = null)
+    public JsonObject Call(JsonObject request, int connectTimeoutMs = 2000, int? responseTimeoutMs = null, Action? beforeWrite = null)
     {
+        bool staleGeneration = false;
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
@@ -86,18 +87,26 @@ internal sealed class AgentClient(string? expectedLaunch = null, int expectedCon
                 throw new InvalidOperationException(L.Get("ConnectionChanged"));
             pinnedLaunch ??= launch;
             if (pinnedConnection == 0 || op is "ping" or "list_windows") pinnedConnection = connection;
-            if (connection != pinnedConnection) throw new InvalidOperationException(L.Get("ConnectionChanged"));
+            if (connection != pinnedConnection)
+            {
+                // 尚未写管道。保留同一共享客户端的其他任务，等待 list_windows 重新绑定。
+                staleGeneration = true;
+                throw new InvalidOperationException(L.Get("ConnectionChanged"));
+            }
             var envelope = new JsonObject { ["launch"] = launch, ["connection"] = connection, ["request"] = request.DeepClone() };
             // 写入和读回共享时限。超时无法证明操作未执行，断开后禁止重发。
             using var limit = new CancellationTokenSource(responseTimeoutMs ?? (op == "ping" ? PingTimeoutMs : 45000));
             var reader = _reader ?? throw new IOException(L.Get("PipeClosed"));
             var writer = _writer ?? throw new IOException(L.Get("PipeClosed"));
-            writer.WriteLineAsync(envelope.ToJsonString().AsMemory(), limit.Token).GetAwaiter().GetResult();
+            var payload = envelope.ToJsonString();
+            // Failures before this boundary cannot have reached the agent. Even a partial write is uncertain.
+            beforeWrite?.Invoke();
+            writer.WriteLineAsync(payload.AsMemory(), limit.Token).GetAwaiter().GetResult();
             var line = reader.ReadLineAsync(limit.Token).AsTask().GetAwaiter().GetResult();
             if (line is null) throw new IOException(L.Get("PipeClosed"));
             return (JsonObject)JsonNode.Parse(line)!;
         }
-        catch { Reset(); throw; }
+        catch { if (!staleGeneration) Reset(); throw; }
     }
 
     void Reset()

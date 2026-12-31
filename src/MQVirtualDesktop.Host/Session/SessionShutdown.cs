@@ -110,7 +110,7 @@ static class SessionShutdown
                 {
                     Thread.Sleep(180);
                     CheckIdle();
-                    if (!Current(parentSession, generation)) { Cancel("ownership"); return; }
+                    if (!LocalSession.Unlocked(parentSession) || !Current(parentSession, generation)) { Cancel("ownership"); return; }
                     lock (Transitions)
                     {
                         Interlocked.Exchange(ref requestedAt, Environment.TickCount64);

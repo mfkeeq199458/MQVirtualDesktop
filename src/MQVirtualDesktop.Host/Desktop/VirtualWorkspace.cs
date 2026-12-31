@@ -127,10 +127,10 @@ static partial class VirtualWorkspace
             RequirePid(h) == pid && Layers.StartedByLayer(layer, h);
     }
 
-    static void CheckGroup(Layer layer, Services services)
+    static void CheckGroup(Layer layer, Services services, bool current = true)
     {
         if (!Created.TryGetValue(layer.Key, out var id) || id != layer.DesktopId || !Unique(id)) throw Failed("binding");
-        if (services.Spaces.Current().GetId() != id) throw Failed("current_desktop");
+        if ((services.Spaces.Current().GetId() == id) != current) throw Failed("current_desktop");
         if (shell != Explorer()) throw Failed("shell_replaced");
         string reason = "enumeration";
         bool complete = EnumWindows((h, _) =>
@@ -158,7 +158,7 @@ static partial class VirtualWorkspace
                     return true;
                 }
                 if (windowId != id) { reason = kind + "_desktop"; return false; }
-                if (!services.Windows.IsCurrent(owner)) { reason = kind + "_inactive"; return false; }
+                if (services.Windows.IsCurrent(owner) != current) { reason = kind + "_inactive"; return false; }
                 if (h != owner)
                 {
                     var other = services.Windows.DesktopId(h);
@@ -275,6 +275,15 @@ static partial class VirtualWorkspace
     static bool HasRestoredWindows(Layer layer) => !EnumWindows((h, _) =>
         !IsWindowVisible(h) || IsIconic(h) || !Layers.StartedByLayer(layer, h), 0);
 
+    // 只用于解锁复核，不切换桌面。非当前桌面的窗口须由 Shell 隐藏，不能据此授权输入。
+    internal static bool InactiveForReview(Layer layer)
+    {
+        if (!Layers.Rotation) return false;
+        bool current = active == layer.Key;
+        CheckGroup(layer, Open(), current);
+        return !current;
+    }
+
     public static void Require(Layer layer)
     {
         if (!Layers.Rotation) return;
@@ -295,10 +304,20 @@ static partial class VirtualWorkspace
     }
 
     // 某些 Explorer 空壳没有桌面 ID。回收和空闲检查共用严格判定，不能把其他桌面的隐藏应用当成空壳。
-    internal static bool EmptyShellFrame(int pid, int explorer, string cls, int cloak, bool hasChild, int titleLength) =>
-        pid > 0 && pid == explorer && cls == "ApplicationFrameWindow" && cloak == 2 && !hasChild && titleLength == 0;
+    static bool HiddenShellFrame(int pid, int explorer, string cls, int cloak, int titleLength) =>
+        pid > 0 && pid == explorer && cls == "ApplicationFrameWindow" && cloak == 2 && titleLength == 0;
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextLength(nint window);
+    internal static bool EmptyShellFrame(int pid, int explorer, string cls, int cloak, bool hasChild, int titleLength) =>
+        !hasChild && HiddenShellFrame(pid, explorer, cls, cloak, titleLength);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern int GetWindowTextLength(nint window);
+
+    static int TitleLength(nint h)
+    {
+        int length = GetWindowTextLength(h);
+        return length == 0 && Marshal.GetLastPInvokeError() != 0 ? -1 : length;
+    }
 
     static bool EmptyShellFrame(nint window) => EmptyShellFrame(window, shell);
 
@@ -310,13 +329,52 @@ static partial class VirtualWorkspace
             RequirePid(window) == current.Pid && Explorer() == current;
     }
 
-    internal static bool EmptyCurrentShellFrame(nint window) => EmptyShellFrame(window, Explorer());
+    internal static bool FrameControlsOnly(int explorer, IReadOnlyList<(int Pid, string Class, int Title)> items) =>
+        explorer > 0 && items.Count == 3 && items.All(i => i.Pid == explorer && i.Title == 0) &&
+        items.Count(i => i.Class == "ApplicationFrameTitleBarWindow") == 2 &&
+        items.Count(i => i.Class == "ApplicationFrameInputSinkWindow") == 1;
+
+    // 19044 解锁后 Explorer 可能保留隐藏的无标题框架，内部仅有两个标题栏和一个输入接收窗。
+    // 两次枚举全部后代，出现应用内容、外部进程、未知控件或身份变化时仍阻止注销。
+    internal static bool EmptyCurrentShellFrame(nint window)
+    {
+        var owner = Explorer();
+        if (GetWindow(window, 5) == 0) return EmptyShellFrame(window, owner);
+        if (!Supported) return false;
+        bool Frame() => DwmGetWindowAttribute(window, 14, out int cloak, sizeof(int)) == 0 &&
+            HiddenShellFrame(RequirePid(window), owner.Pid, ClassOf(window), cloak, TitleLength(window));
+        nint[] Controls()
+        {
+            var items = new List<(int, string, int)>();
+            var handles = new List<nint>();
+            bool valid = true;
+            EnumChildWindows(window, (child, _) =>
+            {
+                try
+                {
+                    if (items.Count < 3 && GetAncestor(child, 2) == window)
+                    {
+                        items.Add((RequirePid(child), ClassOf(child), TitleLength(child)));
+                        handles.Add(child);
+                        return true;
+                    }
+                }
+                catch { }
+                valid = false;
+                return false;
+            }, 0);
+            if (!valid || !FrameControlsOnly(owner.Pid, items)) throw Failed("shell_frame");
+            return handles.ToArray();
+        }
+        try { return Frame() && Controls().SequenceEqual(Controls()) && Frame() && Explorer() == owner; }
+        catch (WorkspaceChangedException) { return false; }
+    }
 
     static bool EmptyShellFrame(nint window, (int Pid, long Started) shell)
     {
         int pid = RequirePid(window);
         return pid == shell.Pid && DwmGetWindowAttribute(window, 14, out int cloak, sizeof(int)) == 0 &&
-            EmptyShellFrame(pid, shell.Pid, ClassOf(window), cloak, GetWindow(window, 5) != 0, GetWindowTextLength(window)) &&
+            EmptyShellFrame(pid, shell.Pid, ClassOf(window), cloak, GetWindow(window, 5) != 0, TitleLength(window)) &&
             RequirePid(window) == pid && Explorer() == shell;
     }
 

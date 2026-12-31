@@ -19,7 +19,9 @@ static class SessionLink
     public static int Parent { get; private set; }
     public static bool CleanupOnly { get; private set; }
     public static int Connection => Volatile.Read(ref current);
-    public static bool Available => !initialized || Environment.TickCount64 < Interlocked.Read(ref until);
+    static volatile SessionFence fence = new();
+    static bool Leased => Environment.TickCount64 < Interlocked.Read(ref until);
+    public static bool Available => !initialized || fence.Open && Leased;
     static long firstFrame, started;
     public static long FirstFrame => Interlocked.Read(ref firstFrame);
     public static void SawFrame()
@@ -33,9 +35,15 @@ static class SessionLink
     // 宿主与代理位于同机，共用系统单调时钟。排队和检查耗时都不能计入新的可操作时间。
     internal static long Renew(long expires, long observed, long now)
     {
-        if (now >= expires || observed <= 0 || observed > now || now - observed >= BeatTimeoutMs)
+        if (now >= expires) throw new InvalidOperationException(L.Get("ConnectionChanged"));
+        return Math.Max(expires, Expiration(observed, now));
+    }
+
+    static long Expiration(long observed, long now)
+    {
+        if (observed <= 0 || observed > now || now - observed >= BeatTimeoutMs)
             throw new InvalidOperationException(L.Get("ConnectionChanged"));
-        return Math.Max(expires, checked(observed + LeaseMs));
+        return checked(observed + LeaseMs);
     }
 
     public static void Initialize(string launch, int host, long start, int parent, int session)
@@ -52,7 +60,10 @@ static class SessionLink
 
     public static void Require(int generation)
     {
-        if (!Available || generation != Connection) throw new InvalidOperationException(L.Get("ConnectionChanged"));
+        var permit = fence;
+        if (initialized && generation == Connection && Leased && !permit.Observe(LocalSession.Snapshot(Parent).State))
+            throw new InvalidOperationException(L.Get("ParentLocked"));
+        if (!Available || permit != fence || generation != Connection) throw new InvalidOperationException(L.Get("ConnectionChanged"));
     }
 
     static void CheckLease()
@@ -60,7 +71,7 @@ static class SessionLink
         lock (Gate)
         {
             if (until == 0) return;
-            if (Available && HostStillAlive()) return;
+            if (Leased && HostStillAlive()) return;
             Freeze();
         }
     }
@@ -77,9 +88,10 @@ static class SessionLink
 
     static string Keys() => string.Join(",", Layers.List().Select(x => (string)x!).Order(StringComparer.Ordinal));
 
-    static void Freeze()
+    static void Freeze(bool forLock = false)
     {
-        if (Interlocked.Exchange(ref until, 0) != 0) Router.PauseAll();
+        long prior = Interlocked.Exchange(ref until, 0);
+        if (prior != 0) Router.PauseAll(forLock && (fence.Open || fence.LockOnly) && prior > Environment.TickCount64);
         Layers.SetDesktopControl(false);
         frozenKeys ??= Router.FrozenKeys();
     }
@@ -114,7 +126,7 @@ static class SessionLink
             {
                 case "host_freeze":
                     if (generation != current) throw new InvalidOperationException(L.Get("ConnectionChanged"));
-                    Freeze();
+                    Freeze((bool?)q["forLock"] == true);
                     break;
                 case "host_check":
                     if (current != 0 && frozenKeys == null) Freeze();
@@ -125,10 +137,27 @@ static class SessionLink
                         throw new InvalidOperationException(L.Get("VerifyLink"));
                     // 取消了登录或清理失败的会话只能核查和注销，重接也不能恢复任务权限。
                     CleanupOnly |= (bool?)q["cleanupOnly"] == true;
+                    if (!LocalSession.Unlocked(Parent)) throw new InvalidOperationException(L.Get("ParentLocked"));
                     CheckDesktop();
+                    long expires = 0;
+                    void ConfirmOpen()
+                    {
+                        var login = LocalSession.Snapshot(Parent);
+                        if (login.State != LocalSession.Phase.Unlocked ||
+                            current > 0 && q["restore"] != null && (!fence.Open && !fence.LockOnly ||
+                            login.Logon <= 0 || login.Logon != (long?)q["parentLogon"] ||
+                            LocalSession.Snapshot(Session) is not { State: LocalSession.Phase.Unlocked, Logon: > 0 } child ||
+                            child.Logon != (long?)q["childLogon"]))
+                            throw new InvalidOperationException(L.Get("VerifyLink"));
+                        expires = Expiration((long?)q["observed"] ?? 0, Environment.TickCount64);
+                    }
+                    if (q["restore"] is JsonObject uses && !CleanupOnly && current > 0 && generation == current + 1)
+                        Router.RestoreLocked(uses, current, ConfirmOpen);
+                    else ConfirmOpen();
+                    fence = new();
                     Volatile.Write(ref current, generation);
                     frozenKeys = null;
-                    Interlocked.Exchange(ref until, Environment.TickCount64 + LeaseMs);
+                    Interlocked.Exchange(ref until, expires);
                     break;
                 case "host_beat":
                     Require(generation);
@@ -184,6 +213,7 @@ static class SessionLink
             {
                 Layers.OfferChange(result, (bool?)q["scaleIdle"] == true);
                 result["requests"] = Router.OpenRequests();
+                if (!Common.Testing) result["cleanupState"] = Router.CleanupState();
                 result["shutdownReason"] = shutdown.Reason;
                 result["shutdownAttempt"] = shutdown.Attempt;
             }

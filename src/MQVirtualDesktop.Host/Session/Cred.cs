@@ -40,9 +40,11 @@ static class Cred
             uint package = 0;
             const int generic = 0x1, showSaveCheckBox = 0x2;
             var save = false;
+            if (!LocalSession.CurrentUnlocked()) return null;
             if (CredUIPromptForWindowsCredentials(ref info, 0, ref package, inBuf, (uint)inSize, out outBuf, out outSize, ref save, mcpPrompt ? generic : generic | showSaveCheckBox) != 0)
                 return null;
 
+            if (!LocalSession.CurrentUnlocked()) return null;
             int nu = 512, nd = 512, np = 512;
             StringBuilder u = new(nu), d = new(nd), pw = new(np);
             if (!CredUnPackAuthenticationBuffer(0, outBuf, outSize, u, ref nu, d, ref nd, pw, ref np)) return null;

@@ -36,6 +36,19 @@ internal static class LocalSession
         finally { WTSFreeMemory(ptr); }
     }
 
+    internal enum Phase { Unknown, Unlocked, Locked, Disconnected }
+
+    internal static Phase Classify(int? state, int? flags) => (state, flags) switch
+    {
+        (0, 1) => Phase.Unlocked,
+        (0, 0) => Phase.Locked,
+        (4, _) => Phase.Disconnected,
+        _ => Phase.Unknown
+    };
+
+    internal static (Phase State, long Logon) Snapshot(int session) =>
+        Read(session) is { } info ? (Classify(info.State, info.Flags), info.Logon) : default;
+
     internal static bool Unlocked(int session) => Read(session) is { State: 0, Flags: 1 };
     internal static bool CurrentUnlocked()
     {

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../../src/MQVirtualDesktop.Host/Session/DesktopLifetime.cs" />
     <Compile Include="../../src/MQVirtualDesktop.Host/Automation/DesktopReferences.cs;../../src/MQVirtualDesktop.Host/Automation/DesktopWait.cs" />
     <Compile Include="../../src/Shared/ToolLimits.cs;../../src/Shared/L.cs" />
     <EmbeddedResource Include="../../src/Shared/Locales/*.json" WithCulture="false" LogicalName="MQVirtualDesktop.Locales.%(Filename).json" />

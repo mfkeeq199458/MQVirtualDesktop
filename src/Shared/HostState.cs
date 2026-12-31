@@ -15,15 +15,48 @@ internal sealed class HostState(string directory)
     public bool CleanupOnly { get; set; }
     public string LaunchId { get; } = Guid.NewGuid().ToString("N");
     public int Connection { get; set; } = 1;
-    public int ShutdownAttempt { get; set; }
+    public int ShutdownAttempt { get; private set; }
+
+    // Both a verified logoff receipt and a heartbeat carry the agent's monotonically increasing attempt.
+    internal bool ObserveAttempt(int attempt)
+    {
+        if (attempt < ShutdownAttempt) return false;
+        ShutdownAttempt = attempt;
+        return true;
+    }
     public int AgentPid { get; set; }
     public long AgentStarted { get; set; }
     public int? BoundChild { get; set; }
     public JsonObject Timing { get; } = new();
+    public JsonObject? Lifetime { get; set; }
     public string FilePath { get; } = Path.Combine(directory, "host.json");
+
+    JsonObject? UsageSnapshot(string state)
+    {
+        if (Lifetime?.DeepClone() is not JsonObject usage) return null;
+        if (state is "signing-out" or "unknown" or "ended")
+        {
+            usage["desktop"] = state == "signing-out" ? "signing_out" : state;
+            usage["reason"] = state switch { "ended" => "session_ended", "unknown" => "result_unknown", _ => "signing_out" };
+            usage["next"] = state == "unknown" ? L.Get("VerifyLink") : null;
+            if (state == "ended")
+            {
+                usage["recovering"] = null;
+                if ((string?)usage["power"] == "active") usage["power"] = "idle";
+                usage["remainingUsers"] = 0;
+                usage["managerOpen"] = false;
+            }
+        }
+        return usage;
+    }
+
+    bool published;
 
     public void Write(string state, string? detail, int width, int height)
     {
+        // The host mutex serializes publishers. Never let an old publisher replace a later launch.
+        if (published && Read() is { } previous && (string?)previous["launchId"] != LaunchId)
+            throw new IOException(L.Get("ConnectionChanged"));
         using var current = Process.GetCurrentProcess();
         var o = new JsonObject
         {
@@ -46,6 +79,8 @@ internal sealed class HostState(string directory)
             ["width"] = width,
             ["height"] = height,
             ["testing"] = Common.Testing,
+            ["lifetime"] = !Common.Testing,
+            ["usage"] = UsageSnapshot(state),
             ["adaptive"] = Adaptive,
             ["startExclusive"] = StartExclusive,
             ["uiLanguage"] = L.Language,
@@ -61,6 +96,7 @@ internal sealed class HostState(string directory)
                 {
                     if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
                     else File.Move(tmp, FilePath);
+                    published = true;
                     break;
                 }
                 catch (IOException) when (attempt < 8) { Thread.Sleep(2); }

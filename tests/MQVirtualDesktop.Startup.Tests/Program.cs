@@ -69,6 +69,27 @@ using (File.Open(state.FilePath, FileMode.Open, FileAccess.Read, FileShare.None)
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 }
 Check((int?)state.Read()?["width"] == 127 && Directory.GetFiles(stateDir).Length == 1);
+// A quick Windows sign-out can destroy the agent before the next heartbeat.
+state.Lifetime = new() { ["origin"] = "Mcp", ["desktop"] = "running", ["reason"] = "in_use",
+    ["power"] = "active", ["recovering"] = "lock", ["remainingUsers"] = 2, ["managerOpen"] = true, ["next"] = "stale" };
+Check(state.ObserveAttempt(1) && !state.ObserveAttempt(0) && state.ShutdownAttempt == 1);
+state.Write("signing-out", null, 1, 1);
+Check((string?)state.Read()?["usage"]?["desktop"] == "signing_out");
+state.Write("unknown", null, 1, 1);
+Check((string?)state.Read()?["usage"]?["desktop"] == "unknown");
+state.BoundChild = -1;
+state.Write("ended", null, 1, 1);
+var final = state.Read()!;
+Check((int?)final["shutdownAttempt"] == 1 && (string?)final["usage"]?["desktop"] == "ended" &&
+    (string?)final["usage"]?["origin"] == "Mcp" && (string?)final["usage"]?["reason"] == "session_ended" &&
+    (string?)final["usage"]?["power"] == "idle" && final["usage"]?["recovering"] == null &&
+    (int?)final["usage"]?["remainingUsers"] == 0 && (bool?)final["usage"]?["managerOpen"] == false && final["usage"]?["next"] == null);
+Console.WriteLine("Fast sign-out: receipt, late heartbeat, unknown and confirmed end OK");
+var later = new HostState(stateDir);
+later.Write("next", null, 2, 2);
+try { state.Write("ended", null, 1, 1); throw new UnreachableException("Stale launch overwrote newer state"); }
+catch (IOException) { }
+Check((string?)later.Read()?["launchId"] == later.LaunchId);
 File.WriteAllText(state.FilePath, "{");
 Check(state.Read() == null);
 File.WriteAllText(state.FilePath, """{"pid":1,"pid":2}""");
@@ -86,6 +107,11 @@ var untouched = new Item("ignore", RegistryValueKind.String, "fixture", null);
 run.Items.AddRange([original, untouched]);
 File.WriteAllText(file, "fixture");
 var selection = new StartupSelection(run, links, root);
+var oversized = new Item("large", RegistryValueKind.String, new string('x', 4 * 1024 * 1024), null);
+run.Items.Add(oversized);
+try { selection.Hold([original, oversized]); throw new UnreachableException("Unrestorable journal accepted"); }
+catch (InvalidDataException) { Check(!selection.Pending && run.Items[0] == original && run.Items[2] == oversized); }
+run.Items.Remove(oversized);
 Item[] picked = selection.Entries().Where(x => x.Name != "ignore").ToArray();
 selection.Hold(picked);
 Check(selection.Pending && !File.Exists(file) && run.Items[0].Value == "" && run.Items[1] == untouched);

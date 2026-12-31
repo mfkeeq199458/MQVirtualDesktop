@@ -27,7 +27,7 @@ $paths = @(
     '一键编译.cmd', '使用说明.md', 'UserGuide.md',
     'src/Directory.Build.props', 'src/Shared/Assets/MQVirtualDesktop.ico',
     'src/Shared/Locales/en.json', 'src/Shared/Locales/zh.json',
-    'tests/Directory.Build.props', 'tests/integration/codex_sessions.py'
+    'tests/Directory.Build.props', 'tests/integration/codex_sessions.py', 'tests/integration/lifetime_session.py'
 )
 foreach ($folder in 'src/MQVirtualDesktop.Client','src/MQVirtualDesktop.Host','src/Shared',
                       'tests/MQVirtualDesktop.Offline.Tests','tests/MQVirtualDesktop.Host.Tests','tests/MQVirtualDesktop.Startup.Tests') {

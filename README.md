@@ -1,4 +1,4 @@
-# MQ 虚拟桌面 1.0.2
+# MQ 虚拟桌面 1.0.3
 
 [![Windows CI](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/build.yml)
 [![Tests](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml)
@@ -30,10 +30,14 @@
 
 下载[最新正式版](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)中的 `win-x64.zip` 程序包，完整解压后双击 `MQVirtualDesktop.Host.exe`。便携包已内置 .NET 10 桌面运行时。下载后可用 `Get-FileHash -Algorithm SHA256 .\文件名.zip` 与同一版本的校验清单比对。
 
-1. 准备 Windows x64 桌面环境，确认 Windows 子会话已启用、本机 RDP ActiveX 可用。从源码编译需要 .NET 10 SDK，运行本地编译产物需要 .NET 10 Desktop Runtime。
+1. 准备 Windows x64 桌面环境，确认本机 RDP ActiveX 可用。从源码编译需要 .NET 10 SDK，运行本地编译产物需要 .NET 10 Desktop Runtime。
 2. 双击根目录的 [一键编译.cmd](一键编译.cmd)。程序、注销脚本、中英文使用说明、配图、版本更新和许可证都会放到 `build\MQVirtualDesktop`。请保留整个目录，方便离线查看说明。编译不会安装程序或自动登录。已有可运行目录时可跳过这一步。
 3. 打开程序目录，双击 `MQVirtualDesktop.Host.exe`。首次选择是否自动启动，点击“启动桌面”。启动遇阻时，在该目录的 PowerShell 中运行 `.\MQVirtualDesktop.exe doctor` 查看原因。
 4. 在测试桌面中手动打开应用，或在“应用”里添加本地程序。手动操作无需配置 AI 客户端。
+
+若 Windows 子会话已禁用，在本机提示中选择“允许并继续”。这会更改系统设置，可能需要管理员确认。取消即停止本次启动。通过 MCP 使用时，AI 必须先解释影响、取得本次明确同意，再调用 `enable_child_sessions` 并等待本机确认。该工具不会启动应用。退出 MQ 后系统设置保留。
+
+“设置 → AI 任务运行时防止自动睡眠”默认关闭。开启后，运行中的 AI 任务（包括等待导出）可防止系统自动睡眠，仍允许关闭显示器和手动睡眠。用 `status` 的 `lifetime.power` 查看请求状态。锁屏会暂停输入并释放防睡眠请求。解锁后 MQ 自动复核原会话和任务，原对话须先用 `list_windows` 再用新引用 `inspect`。先核验结果，不重放操作。睡眠、真实断线或人工暂停后可能需要手动恢复。
 
 ![启动页提供轮询、并行和自动启动选项](images/start-zh.jpg)
 
@@ -50,7 +54,9 @@
 
 ## 保存和退出
 
-暂时离开时可最小化窗口，双击托盘图标或再次启动可找回桌面。结束使用时，先保存所有任务，再点“注销桌面”并核对会话号。宿主无响应或意外退出时，可双击程序目录中的 `注销桌面.cmd`。
+暂时离开请最小化窗口。保存工作后，右键托盘选“退出”可正常关闭任务并注销测试桌面。管理器的“注销桌面”仍为独立操作；宿主无响应或意外退出时才使用 `注销桌面.cmd`，请先核对会话号。
+
+MCP 创建的桌面在最后一方 `finish_task` 且没有用户窗口或阻塞后自动收尾；进程断线保留 15 秒重连期。用户创建的桌面不会因 MCP 断开而自动注销。 默认 `mcp` / `mcp --shared` 兼容原调用（27 项）；支持条件参数的客户端可追加 `--compact`（18 项）。
 
 ## 参与项目
 

@@ -12,6 +12,8 @@ public sealed partial class HostForm
 
     void Open(string arguments)
     {
+        if (ending || _closing) return;
+        if (arguments.StartsWith("manage", StringComparison.Ordinal)) handoffUntil = Environment.TickCount64 + 5000;
         try { System.Diagnostics.Process.Start(Application.ExecutablePath, arguments)?.Dispose(); }
         catch (Exception ex) { MessageBox.Show(ex.Message, Text); }
     }
@@ -81,7 +83,7 @@ public sealed partial class HostForm
     // 仅显示本轮 RDP 控件。输入由控件处理，不向父桌面注入键鼠。
     void ShowControl()
     {
-        if (!_loggedIn || lost || locked || ending || reconnecting || Common.State.CleanupOnly ||
+        if (lifetime.Closing || !_loggedIn || lost || locked || ending || reconnecting || Common.State.CleanupOnly ||
             resize != null || !LocalSession.Unlocked(parent)) throw new InvalidOperationException(L.Get("Unavailable"));
         VerifyOriginal();
         if (controlling)
@@ -131,6 +133,7 @@ public sealed partial class HostForm
         {
             Isolation();
             AgentCall("host_release");
+            if (!exiting && lifetime.Blocker == "manual_control") lifetime.Retry();
         }
         catch { LoseDisplay(L.Get("LinkLost")); }
     }

@@ -4,8 +4,9 @@ using System.Text.Json.Nodes;
 namespace MQVirtualDesktop;
 
 /// <summary>一个 MCP 服务实例只使用一条代理连接。验证模式仅允许启动自有窗口。</summary>
-sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent)
+sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent, bool compact)
 {
+    readonly McpUsage usage = new();
     AgentClient client = new();
     bool HasFixture(string owner, bool releasableOnly = false)
     {
@@ -15,12 +16,12 @@ sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent)
     }
     bool fixtureStarted;
 
-    public static void Run(bool testing = false, bool verifyCodex = false, bool shared = false)
+    public static void Run(bool testing = false, bool verifyCodex = false, bool shared = false, bool compact = false)
     {
         var verificationOwner = testing && !verifyCodex ? Guid.NewGuid().ToString("N") : null;
-        var server = new Mcp(testing, verificationOwner, AgentBinding.ForStdio(shared, verifyCodex));
+        var server = new Mcp(testing, verificationOwner, AgentBinding.ForStdio(shared, verifyCodex), compact);
         try { server.Serve(); }
-        finally { server.client.Dispose(); }
+        finally { server.client.Dispose(); server.usage.Dispose(); }
     }
 
     void Serve()
@@ -74,7 +75,7 @@ sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent)
                         res["result"] = new JsonObject();
                         break;
                     case "tools/list":
-                        res["result"] = new JsonObject { ["tools"] = ToolCatalog.List() };
+                        res["result"] = new JsonObject { ["tools"] = compact ? CompactTools.List() : ToolCatalog.List() };
                         break;
                     case "tools/call":
                         var parameters = msg["params"]!.AsObject();
@@ -91,8 +92,9 @@ sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent)
             catch (Exception) { res["error"] = new JsonObject { ["code"] = -32602, ["message"] = L.Get("InvalidParams") }; }
             stdout.WriteLine(res.ToJsonString());
             stdout.Flush();
+            usage.Flushed();
         }
-        // 普通任务断线保留，只有验证程序主动释放自己的测试窗口。
+        // 正常管道 EOF 由宿主登记重连宽限，只有验证程序主动释放自己的测试窗口。
         if (verificationOwner != null && fixtureStarted && HasFixture(verificationOwner, releasableOnly: true))
             DesktopClient.Call(client, new() { ["op"] = "release", ["owner"] = verificationOwner }, true);
 
@@ -109,10 +111,22 @@ sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent)
         ["isError"] = error,
     };
 
+    LifetimePipe Claim(string owner, string launch, bool resume = false)
+    {
+        var lease = usage.Join(owner, launch, resume);
+        if (client.BoundLaunch != launch)
+        {
+            client.Dispose();
+            client = new AgentClient(launch);
+        }
+        return lease;
+    }
+
     JsonObject CallTool(JsonObject parameters, string name, JsonObject args)
     {
         try
         {
+            if (compact) name = CompactTools.Resolve(name, args);
             if (ToolCatalog.Validate(name, args) is string error) return Text(error, true);
             var q = args.DeepClone().AsObject();
             q["op"] = name;
@@ -122,18 +136,38 @@ sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent)
                 q["owner"] = agent.Require(parameters);
                 q["agent"] = agent.Label;
             }
+            string owner = (string)q["owner"]!;
+            if (name == "enable_child_sessions")
+            {
+                if (testing) return Text(L.Get("FixtureOnly"), true);
+                var result = DesktopStartup.Enable();
+                return Text(result.Describe(), result.State != "Enabled");
+            }
+            if (name == "finish_task")
+            {
+                if (testing) return Text(L.Get("FixtureOnly"), true);
+                var finished = usage.Finish(owner, (string?)args["usageId"]);
+                return Text(finished.ToJsonString(), (bool?)finished["finished"] != true);
+            }
             if (testing && name == "launch")
             {
-                string owner = (string)q["owner"]!;
                 bool started = fixtureStarted && HasFixture(owner);
                 bool second = started && (string?)args["command"] == "fixture-second";
                 if (!second && (started || (string?)args["command"] != "fixture")) return Text(L.Get("FixtureOnly"), true);
                 q = new() { ["op"] = "fixture", ["second"] = second, ["owner"] = owner };
             }
+            // A shared server can outlive its host. Compare actual channels, not just owner names.
+            var previous = usage.Current(owner);
             if (name is "status" or "ensure_ready" || (!testing && name == "launch"))
             {
                 if (testing) return Text(L.Get("FixtureOnly"), true);
-                if (name == "status") return Text(DesktopStartup.Status().Describe());
+                if (name == "status")
+                {
+                    var current = DesktopStartup.Status();
+                    var state = McpUsage.Status(current);
+                    usage.Describe(owner, current.Launch, state);
+                    return Text(state.ToJsonString());
+                }
                 if (name == "launch")
                 {
                     try
@@ -152,15 +186,47 @@ sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent)
                         return Text(ex.Message, true);
                     }
                 }
-                var desktop = DesktopStartup.Ensure();
-                if (!desktop.Ready || name == "ensure_ready") return Text(desktop.Describe(), !desktop.Ready);
-                if (client.BoundLaunch != desktop.Launch)
+                var desktop = DesktopStartup.Ensure(id => Claim(owner, id));
+                if (!desktop.Ready)
                 {
-                    client.Dispose();
-                    client = new AgentClient(desktop.Launch);
+                    if (desktop.State != "Starting" && usage.Current(owner) != previous) usage.Drop(owner);
+                    return Text(desktop.Describe(), true);
                 }
+                var lease = Claim(owner, desktop.Launch!);
+                if (name == "ensure_ready")
+                {
+                    var ready = JsonNode.Parse(desktop.Describe())!.AsObject();
+                    usage.Describe(owner, desktop.Launch, ready);
+                    return Text(ready.ToJsonString());
+                }
+                q["usage"] = lease.Token;
             }
-            var r = DesktopClient.Call(client, q, testing);
+            if (!testing && name == "list_windows")
+            {
+                if (!LocalSession.CurrentUnlocked()) return Text(L.Get("ParentLocked"), true);
+                var snapshot = Common.State.Read();
+                var launch = client.BoundLaunch is string bound && (string?)snapshot?["launchId"] == bound && HostState.IsAlive(snapshot)
+                    ? bound : DesktopStartup.Status().Launch ?? throw new IOException(L.Get("StartSession"));
+                q["usage"] = Claim(owner, launch, resume: true).Token;
+            }
+            JsonObject r;
+            // 重连后只读列任务也能核对回执，不能借此改变原动作通道的代次。
+            using var query = !testing && name == "list_tasks" ? new AgentClient(client.BoundLaunch) : null;
+            try { r = DesktopClient.Call(query ?? client, q, testing); }
+            catch (InvalidOperationException) when (!testing && name is ("launch" or "list_windows") && usage.Current(owner) != previous)
+            {
+                // Only revoke a failed fresh claim if the agent can still prove that no task exists.
+                // A timeout, an unknown delivery or an already running process is not such proof.
+                try
+                {
+                    var list = DesktopClient.Call(client, new() { ["op"] = "list_tasks", ["owner"] = owner });
+                    if (list["tasks"] is JsonArray tasks && !tasks.Any(t => (bool?)t?["own"] == true)) usage.Drop(owner);
+                }
+                catch { }
+                throw;
+            }
+            if (!testing && name is "launch" or "list_windows" or "list_tasks") usage.Describe(owner, client.BoundLaunch, r);
+            if (compact && name == "capabilities") r["status"] = McpUsage.Status(DesktopStartup.Status());
             if (testing && name == "launch") fixtureStarted = true;
             // 图片单独作为 MCP 图像返回，避免在文本中重复传输 Base64。
             var picture = name == "screenshot" ? r : r["screenshot"] as JsonObject;

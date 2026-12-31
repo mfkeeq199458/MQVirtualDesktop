@@ -2,6 +2,24 @@ using MQVirtualDesktop;
 using System.Globalization;
 using System.Text.Json.Nodes;
 
+if (args is ["offline-lease-peer", var pipeId] && Guid.TryParseExact(pipeId, "N", out var offlineId))
+{
+    LifetimePipeChecks.Peer(offlineId).GetAwaiter().GetResult();
+    return;
+}
+if (args is ["lifetime-pipes"])
+{
+    LifetimePipeChecks.Run().GetAwaiter().GetResult();
+    return;
+}
+if (args is ["normal-close"])
+{
+    DoctorChecks.Run();
+    LocalChecks.Run();
+    NormalCloseChecks.Run();
+    Console.WriteLine("Normal closure and owner guards passed (synthetic snapshots only).");
+    return;
+}
 if (args is ["force-end-sample"])
 {
     Thread.Sleep(15000);
@@ -147,6 +165,7 @@ cancelledPreview.Dispose();
 try { cancelledPreview.Call(new() { ["op"] = "ping" }); throw new TestFailureException("取消后复用了旧观察管道"); }
 catch (ObjectDisposedException) { }
 DoctorChecks.Run();
+NormalCloseChecks.Run();
 
 // 消息循环在探测或完成中换代，只有仍属当前连接的异常可以通知宿主。
 {

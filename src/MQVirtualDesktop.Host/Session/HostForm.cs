@@ -81,6 +81,9 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
     public HostForm(int width, int height, string? mode, bool skipStartup, bool selectStartup, bool targeted = false,
         string? interrupt = null, bool mcpHost = false)
     {
+        lifetime = new(mcpHost ? DesktopOrigin.Mcp : DesktopOrigin.User, () => Environment.TickCount64);
+        channels = new(Common.State.LaunchId, lifetime, () => _closing, UsageStatus, ReleaseUsage,
+            CheckUsage, () => handoffUntil = 0, stopping.Token);
         if (!Common.Testing) watch = new(parent);
         this.interrupt = Common.Testing ? interrupt : null;
         startup = new AgentStartup(afterWrite: step =>
@@ -105,7 +108,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         Controls.Add(_rdp);
         if (!Common.Testing) ConfigureToolbar();
 
-        void OpenManager(object? sender, EventArgs e) => System.Diagnostics.Process.Start(Application.ExecutablePath, "manage");
+        void OpenManager(object? sender, EventArgs e) => Open("manage");
         _tray.DoubleClick += OpenManager;
         var menu = new ContextMenuStrip();
         menu.Items.Add(L.Get("OpenManager"), null, OpenManager);
@@ -114,7 +117,11 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         menu.Items.Add(L.Get("Reconnect"), null, ReconnectFromTray);
         menu.Items.Add(new ToolStripSeparator());
         if (Common.Testing) menu.Items.Add(L.Get("ExitSession"), null, Shutdown);
-        else menu.Items.Add(L.Get("SignOut"), null, OpenSignOut);
+        else
+        {
+            menu.Items.Add(L.Get("RetryExit"), null, (_, _) => { lifetime.Retry(); CheckUsage(); });
+            menu.Items.Add(L.Get("ExitApp"), null, ExitFromTray);
+        }
         _tray.Icon = trayIcon ?? SystemIcons.Application;
         _tray.Text = L.Get("TrayTitle");
         _tray.ContextMenuStrip = menu;
@@ -146,6 +153,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
             SessionLog.Write("starting");
             _ = HostControl.Listen(ControlRequest, stopping.Token);
             Common.State.Write("connecting", null, _width, _height);
+            if (!Common.Testing) _ = LifetimePipe.Listen(parent, channels.Serve, stopping.Token);
             if ((selection ?? StartupSelection.Current()).Pending)
                 throw new InvalidOperationException(L.Get("PendingStartup"));
             if (selection != null)
@@ -162,6 +170,8 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
 
     void Connect(bool reconnect = false)
     {
+        if (locked || !LocalSession.Unlocked(parent)) throw new InvalidOperationException(L.Get("ParentLocked"));
+        if (ending || lifetime.Closing) throw new OperationCanceledException(L.Get("LoginCancelling"));
         int attempt = ++_attempt;
         if (_events != null)
         {
@@ -219,6 +229,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
                 if (!Common.NoChild()) throw new InvalidOperationException(L.Get("SessionUnknown"));
                 Common.State.Write("credentials", null, _width, _height);
             }
+            RequireLogin(attempt);
             bool remember = false;
             var cred = _mode == LoginMode.Saved ? SignInStore.Current.Read() : Cred.Prompt(account, mcpPrompt, out remember);
             if (_closing || attempt != _attempt || Common.State.CleanupOnly) return;
@@ -240,6 +251,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         if (reconnect)
         {
             VerifyOriginal();
+            if (locked || !LocalSession.Unlocked(parent)) throw new InvalidOperationException(L.Get("ParentLocked"));
             rdp.Connect();
             // 已登录会话重新附着时控件可能只报告 Connected，不再触发首次登录通知。
             AgentWait.Start(reconnectStarted, () => _closing || !reconnecting || attempt != _attempt,
@@ -262,6 +274,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         if (!Common.NoChild()) throw new InvalidOperationException(L.Get("SessionUnknown"));
         TrackChildSession(attempt);
         Stamp("connect");
+        RequireLogin(attempt);
         rdp.Connect();
         AgentWait.Start(startedAt, () => _closing || attempt != _attempt, AgentResponded,
             CompleteLogin, () => Fail(L.Get("AgentTimeout")), ex => Fail(ex.Message));
@@ -270,7 +283,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
     void RequireLogin(int attempt)
     {
         if (!LocalSession.Unlocked(parent)) throw new InvalidOperationException(L.Get("ParentLocked"));
-        if (_closing || attempt != _attempt || Common.State.CleanupOnly) throw new OperationCanceledException(L.Get("LoginCancelling"));
+        if (_closing || ending || attempt != _attempt || Common.State.CleanupOnly) throw new OperationCanceledException(L.Get("LoginCancelling"));
         if (AgentWait.Expired(startedAt, Environment.TickCount64)) throw new TimeoutException(L.Get("AgentTimeout"));
     }
 
@@ -397,10 +410,14 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         if (!LocalSession.Unlocked(parent)) throw new InvalidOperationException(L.Get("ParentLocked"));
         RememberDisplay(AgentCall("host_open"));
         if (AgentWait.Expired(startedAt, Environment.TickCount64)) throw new TimeoutException(L.Get("AgentTimeout"));
+        parentLogon = LocalSession.Snapshot(parent).Logon;
+        originalChild = LocalSession.CurrentChild();
         _loggedIn = true;
+        lifetime.Ready();
         RestoreSelection();
         string result = _mode.ToString();
         // 只有本轮宿主、子会话和代理都验证通过才保存本次手动输入。
+        if (!LocalSession.Unlocked(parent)) pendingSave = null;
         if (pendingSave is { } save)
         {
             try { SignInStore.Current.Write(save.user, save.password); }
@@ -461,7 +478,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         else
         {
             pendingSave = null;
-            if (!Common.State.CleanupOnly && !startup.Submitted && fallback is LoginMode retry &&
+            if (!ending && !lifetime.Closing && !Common.State.CleanupOnly && !startup.Submitted && fallback is LoginMode retry &&
                 CanRetry(discReason, badCredentials, loginComplete, _mode == LoginMode.Windows, Common.NoChild()))
             {
                 _attempt++;
@@ -475,7 +492,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
                 _mode = retry;
                 BeginInvoke(() =>
                 {
-                    if (_closing) return;
+                    if (_closing || ending || lifetime.Closing) return;
                     try
                     {
                         if (!Common.NoChild()) throw new InvalidOperationException(L.Get("SessionUnknown"));
@@ -557,6 +574,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
     {
         if (_closing) return;
         _closing = true;
+        if (explicitQuit && !_loggedIn) _ = channels.CloseManagers();
         watch?.Sample(Common.State.BoundChild, true);
         CleanupStartup();
         _tray.Visible = false;
@@ -574,6 +592,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
             // 关闭消息循环或异常离开时也要核对临时入口。已清理的项不会再次处理。
             _closing = true;
             CleanupStartup();
+            power.Dispose();
             monitor.Dispose();
             resizeTimer.Dispose();
             stopping.Cancel();
@@ -592,7 +611,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         if (!_closing && e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
-            if (controlling) HideControl(false);
+            if (controlling) HideControl(true);
             else Location = Offscreen;
             return;
         }

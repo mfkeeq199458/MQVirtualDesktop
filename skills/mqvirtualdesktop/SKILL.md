@@ -9,6 +9,9 @@ description: 在用户指定的 MQ虚拟桌面的 Windows 后台区域中操作�
 
 ## 进入与恢复
 
+- 仅当返回 `ChildSessionsDisabled` 和 `requiresConfirmation=true` 时，先在当前对话说明启用 Windows 子会话会改变系统设置、可能需要管理员确认，取得本次明确同意后调用无参数的 `enable_child_sessions`。等待用户本机确认，不代点、不索要凭据。取消或失败就停止。成功后只重试已证实 `not_submitted` 的原请求。不要用子会话内的 `ask_user` 申请启用。
+- `status` 的 `lifetime.keepAwake` 是采样设置，`lifetime.power` 为 `active` 才表示系统已接受请求，防睡眠由用户在管理器设置。锁屏停止操作并等待用户解锁。确认原连接可用后先 `list_windows`，再用新引用 `inspect`。核对 `list_tasks` 中本任务的 `receipt` 和 `recoveryReason`。人工暂停、接管、隐私、身份不明或结果未知时等待本人核验。收到 `finish_pending_unlock` 表示完成意图已登记，尚未确认关闭或注销，不要重复提交。
+
 - `HostMissing` 表示子会话仍在但宿主已不可用。不要循环重试登录，也不要把仍在运行的其他会话当成本次任务。
 
 - `launch` 会在登录前检查目录或本地程序路径。遇到目标路径错误时先核对路径，无需启动或重启桌面。短目录名可能展开成长路径，用 `inspect(document=true)` 核对位置。
@@ -18,8 +21,10 @@ description: 在用户指定的 MQ虚拟桌面的 Windows 后台区域中操作�
 - 用户明确指定要浏览的本地文件夹时，单独传 `launch` 的 `folder` 绝对路径，省略 `command` 和 `args`。只在起始目录及其本地子目录内浏览。需要核对时用最新窗口引用执行 `inspect(document=true)`，读取 `document.location`、`document.selectedCount`。不要接管转交给系统外壳的窗口。
 - 首次用 `launch` 启动用户同意的本地程序，传入完整的 exe 路径。不要传任务标识、窗口句柄、或凭据。检查 `windowState`。启动器可能先退出，用 `wait_window` 等待本任务的 `appeared` 或 `responsive`，不要因超时再启动。单实例转交、无所属窗口或归属冲突时停下核实。
 - `list_windows` 只列本任务窗口。可按 `pid` 或 `query` 筛选，有 `nextOffset` 时保持条件并传入 `offset`。翻页、重新列窗或重新搜索窗口后换用新引用，留意 `expiresInMs`。仅在等待原实例关闭时用 `wait_window` 的 `window` 和 `state="closed"`，不能同时给 `pid` 或 `query`。
+- 以 `tools/list` 为准。精简模式下仅准备用 `launch {"prepareOnly":true}`，能力查询用 `status {"details":true}`；`mouse.action` 选 click/move/drag/scroll，`keyboard.action` 选 key/type，`wait.target` 选 element/window/stable，滚动查找用 `element` 的 `scroll_find` 动作。其余字段与原动作一致。
+- 保存并完成后调用 `finish_task`，包括仅准备；传本轮 `launch`、`ensure_ready` 或 `list_tasks` 返回的 `usageId`。只结束自己的使用权，等待、需要恢复或用户要求保留时不要释放。除已登记的 `finish_pending_unlock` 外，若明确返回阻塞，请用户在管理器处理，确认后由仍连接的客户端再次调用 `finish_task`；已断线的任务从托盘重试清理。禁止自动升级为强制结束或全局注销。响应丢失请查 `status` 和 `list_tasks`，不重放。共享进程无法自行判断对话是否结束。
 - 对话归属由 MCP 客户端管理，不要自行传入所有者或会话标识。进程退出且无稳定对话标识时无法接续。需要释放测试资源时先 `list_tasks`，核对应用、槽位、断线状态和历史 `launchPids`。人工接管或隐私保护时由用户在管理器确认。仅在 `canEnd=true` 且获准丢弃目标任务时，用返回的 `taskId` 调用 `force_end_task`，会丢失未保存内容。`cleanupPending=true` 时重新列出核实，不能用 PID、槽位或猜测的 ID。不要结束无关任务。
-- 有稳定标识时，断线后恢复原对话。并行扩容、解除暂停、接管交还或重连后，先 `list_windows` 再用新引用 `inspect` 核实上次结果。等待和截图不能解锁写入。若返回 `required="launch"`，先确认是否需要重新启动，启动后再列窗检查。禁止绕过暂停、代用户交还或注销。
+- 有稳定标识时，断线 15 秒内恢复原对话，过期可能已自动清理。并行扩容、解除暂停、接管交还或重连后，先 `list_windows` 再用新引用 `inspect` 核实上次结果。等待和截图不能解锁写入。若返回 `required="launch"`，先确认是否需要重新启动，启动后再列窗检查。禁止绕过暂停、代用户交还或注销。
 
 ## 看清目标再操作
 

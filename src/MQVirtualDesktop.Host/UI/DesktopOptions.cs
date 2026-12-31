@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace MQVirtualDesktop;
 
-internal sealed record DesktopOptions(bool AutoOpen = true, bool Rotation = true, int Width = 0, int Height = 0, string? Language = null)
+internal sealed record DesktopOptions(bool AutoOpen = true, bool Rotation = true, int Width = 0, int Height = 0, string? Language = null, bool KeepAwake = false, bool SetupPending = false)
 {
     const string FileName = "desktop-options.json";
     internal static bool Valid(int w, int h) => w is >= 800 and <= 8192 && h is >= 600 and <= 8192 && (long)w * h <= 33_177_600;
@@ -31,7 +31,9 @@ internal sealed record DesktopOptions(bool AutoOpen = true, bool Rotation = true
             bool size = Width != previous.Width || Height != previous.Height;
             var merged = new DesktopOptions(AutoOpen == previous.AutoOpen ? current.AutoOpen : AutoOpen,
                 Rotation == previous.Rotation ? current.Rotation : Rotation, size ? Width : current.Width,
-                size ? Height : current.Height, Language == previous.Language ? current.Language : Language);
+                size ? Height : current.Height, Language == previous.Language ? current.Language : Language,
+                KeepAwake == previous.KeepAwake ? current.KeepAwake : KeepAwake,
+                SetupPending == previous.SetupPending ? current.SetupPending : SetupPending);
             merged.Save(directory);
             return merged;
         }

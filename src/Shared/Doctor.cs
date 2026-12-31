@@ -39,6 +39,7 @@ internal sealed class Doctor
     public string? Warning => WarningFor(rows);
     public string Advice => L.Get(State switch
     {
+        "ChildSessionsDisabled" => "EnableNext", "Unsupported" => "ChildUnsupported", "RdpMissing" => "RdpMissing",
         "Available" => "DoctorReady", "Connected" => "DoctorOnline", "Occupied" => "DoctorBusy",
         "HostMissing" => "DoctorHostMissing", "ExitOnly" => "OnlySignOut", "Recovery" => "DoctorRecover", "Unavailable" => "DoctorMissing",
         _ => "DoctorUnknown"
@@ -60,7 +61,7 @@ internal sealed class Doctor
         catch (Exception e)
         {
             code = e is System.ComponentModel.Win32Exception w ? w.NativeErrorCode : e.HResult;
-            value = "unknown";
+            value = e is EntryPointNotFoundException or DllNotFoundException ? "unsupported" : "unknown";
         }
         rows.Add(new(name, value, clock.ElapsedMilliseconds, code));
         return value;
@@ -184,12 +185,18 @@ internal sealed class Doctor
         var script = report.Read("loginScript", () => Entry(Common.LogonScriptKey, Common.LogonScriptValue));
         var run = report.Read("agentRun", () => Entry(Common.AutostartKey, Common.AutostartValue));
         var scheduled = report.Read("targetedAgent", TargetedEntry);
-        var pending = report.Read("recovery", () => Directory.Exists(Common.DataDir) &&
-            Directory.EnumerateFileSystemEntries(Common.DataDir).Any(f =>
-                Path.GetFileName(f).Equals("agent.pending", StringComparison.OrdinalIgnoreCase) ||
-                Path.GetFileName(f).Equals("startup.pending", StringComparison.OrdinalIgnoreCase) ||
-                f.EndsWith(".lnk.held", StringComparison.OrdinalIgnoreCase))
-            ? "pending" : "clear");
+        var pending = report.Read("recovery", () =>
+        {
+            // Directory.Exists 在拒绝访问时也返回 false。只有确实不存在才视为无待恢复项。
+            try
+            {
+                return Directory.EnumerateFileSystemEntries(Common.DataDir).Any(f =>
+                    Path.GetFileName(f).Equals("agent.pending", StringComparison.OrdinalIgnoreCase) ||
+                    Path.GetFileName(f).Equals("startup.pending", StringComparison.OrdinalIgnoreCase) ||
+                    f.EndsWith(".lnk.held", StringComparison.OrdinalIgnoreCase)) ? "pending" : "clear";
+            }
+            catch (DirectoryNotFoundException) { return "clear"; }
+        });
         report.Read("Raycast", () =>
         {
             var processes = Process.GetProcessesByName("Raycast");
@@ -197,13 +204,24 @@ internal sealed class Doctor
             finally { foreach (var p in processes) p.Dispose(); }
         });
         // Windows 仍有子会话，但宿主锁、席位锁和活动宿主均不存在，不能提示重连已退出的宿主。
+        bool free = wts == "free" && rdp == "available" && active == "absent" && seat == "absent" &&
+            agent == "absent" && snapshot is "absent" or "stale" && pending == "clear" && script == "absent" && run == "absent";
+        bool supported = enabled != "unsupported" && wts != "unsupported" && Environment.Is64BitProcess &&
+            OperatingSystem.IsWindowsVersionAtLeast(10);
         report.State = HostMissing(wts, active, seat, snapshot) ? "HostMissing" : agent == "cleanup" ? "ExitOnly" : Decide(
-            enabled == "enabled" && wts == "free" && rdp == "available" && active == "absent" && seat == "absent" &&
-                agent == "absent" && snapshot is "absent" or "stale" && pending == "clear" && script == "absent" && run == "absent",
+            supported && enabled == "enabled" && free,
             snapshot == "online" && agent == "verified" && active == "present" && seat == "present",
             wts == "occupied" || active == "present" || seat == "present" || agent == "other" || snapshot is "online" or "other",
-            enabled == "disabled" || rdp == "missing",
+            false,
             pending == "pending" || script == "present" || run == "present" || scheduled == "present");
+        if (report.State == "Unknown")
+        {
+            if (!supported)
+                report.State = "Unsupported";
+            else if (rdp == "missing") report.State = "RdpMissing";
+            else if (enabled == "disabled" && free && scheduled == "absent")
+                report.State = "ChildSessionsDisabled";
+        }
         return report;
     }
 }

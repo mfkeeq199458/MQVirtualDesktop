@@ -31,7 +31,7 @@ sealed partial class Manager : DeskWindow
     (int Session, long Started, string? Launch, int Generation)? connection;
     readonly PreviewZoom previewZoom;
     string? previewKey, lastWarning, connectionError;
-    bool rotation, settingControls;
+    bool rotation, settingControls, cleanupBlocked;
     JsonObject? displayedHost;
     string? measuredCanvas;
     (string Launch, string Key, string Id)? reminder;
@@ -58,6 +58,7 @@ sealed partial class Manager : DeskWindow
             ShowActivated = false;
         }
         InitializeComponent();
+        WindowPresence.Track(this);
         previewZoom = new PreviewZoom(PreviewViewport, FrameImage, PreviewPercent, ExpandTask);
         Rotate.IsEnabled = VirtualWorkspace.Supported;
         if (!Rotate.IsEnabled)
@@ -73,7 +74,7 @@ sealed partial class Manager : DeskWindow
         {
             var saved = DesktopOptions.Read();
             options = saved ?? new();
-            firstRun = saved == null;
+            firstRun = saved == null || saved.SetupPending;
             rotation = options.Rotation && Rotate.IsEnabled;
             FirstAuto.IsChecked = options.AutoOpen;
             if (!Rotate.IsEnabled && options.Rotation) Notify(L.Get("ModeHelp"));
@@ -82,7 +83,7 @@ sealed partial class Manager : DeskWindow
             {
                 if (entry is "apps" or "settings") ShowOptions(entry == "apps" ? AppsButton : OptionButton, new());
                 if (entry == "ai") CopyCommand(this, new());
-                if (entry == "open" && saved?.AutoOpen == true && !HostState.IsAlive(Common.State.Read()) &&
+                if (entry == "open" && !firstRun && saved?.AutoOpen == true && !HostState.IsAlive(Common.State.Read()) &&
                     Common.NoChild() && !Common.SeatReserved()) StartHost(StartButton, new());
             };
         }
@@ -144,6 +145,8 @@ sealed partial class Manager : DeskWindow
         if (apps) LoadAllowed();
         else
         {
+            if (DesktopOptions.Read() is { } latest) options = options with { KeepAwake = latest.KeepAwake };
+            KeepAwake.IsChecked = options.KeepAwake;
             AutoOpen.IsChecked = firstRun ? FirstAuto.IsChecked : options.AutoOpen;
             Resolution.SelectedIndex = options.Width > 0 ? 1 : 0;
             Canvas size;
@@ -181,10 +184,17 @@ sealed partial class Manager : DeskWindow
                 return;
             }
             var next = new DesktopOptions(AutoOpen.IsChecked == true, options.Rotation, w, h,
-                LanguageChoice.SelectedIndex switch { 1 => "zh", 2 => "en", _ => null });
+                LanguageChoice.SelectedIndex switch { 1 => "zh", 2 => "en", _ => null }, KeepAwake.IsChecked == true, options.SetupPending);
             try
             {
-                if (!firstRun && next != options) next = next.SaveChanges(options);
+                if (firstRun && next.KeepAwake != options.KeepAwake)
+                {
+                    // MCP 可先于管理器启动。仅保存开关不会跳过首次启动确认。
+                    var prior = new DesktopOptions(KeepAwake: options.KeepAwake, SetupPending: true);
+                    var saved = (prior with { KeepAwake = next.KeepAwake }).SaveChanges(prior);
+                    next = next with { SetupPending = saved.SetupPending };
+                }
+                else if (!firstRun && next != options) next = next.SaveChanges(options);
                 options = next;
                 FirstAuto.IsChecked = next.AutoOpen;
             }
@@ -314,12 +324,19 @@ sealed partial class Manager : DeskWindow
             _ = options.Initial();
             var report = await Task.Run(Doctor.Check);
             if (closed) return;
+            if (report.State == "ChildSessionsDisabled")
+            {
+                int code = ChildEnable.Request();
+                if (code != 0) { Notify(L.Get(code == 2 ? "EnableCancelled" : "EnableFailed")); return; }
+                report = await Task.Run(Doctor.Check);
+                if (closed) return;
+            }
             if (!report.CanStart) { Notify(report.Advice); return; }
             if (report.Warning != null && (!await Confirmation.Ask(MainView, L.Get("Prerequisites"),
                 report.Warning ?? report.Advice, L.Get("ContinueOnce")) || closed)) return;
             if (!LocalSession.CurrentUnlocked()) { Notify(L.Get("ParentLocked")); return; }
             if (!Common.NoChild() || Common.SeatReserved()) { Notify(L.Get("DoctorBusy")); return; }
-            if (firstRun) options.Save();
+            if (firstRun) options = (options with { SetupPending = false }).SaveChanges(new(KeepAwake: options.KeepAwake, SetupPending: true));
             firstRun = false;
             Process.Start(System.Windows.Forms.Application.ExecutablePath, HostArguments((Button)sender))?.Dispose();
             openWhenReady = true;
@@ -459,7 +476,7 @@ sealed partial class Manager : DeskWindow
                 if (rotation && activeDesktop != row.Key && !userSwitch)
                 {
                     if (previous != null) UpdateFrameDetail(row, "Inactive");
-                    else PreviewHint.Text = L.Get("InactiveFrame");
+                    else PreviewHint.Text = L.Get(PreviewRate.Hint(rotation, activeDesktop == row.Key, userSwitch, row.Busy));
                     frameTimer.Interval = IdleInterval;
                     return;
                 }
@@ -473,10 +490,14 @@ sealed partial class Manager : DeskWindow
                 });
                 if (revision != frameVersion || previewSuspended || overview ||
                     Tasks.SelectedItem is not Row current || current.Key != row.Key || current.Version != row.Version) return;
+                // 在途被动取图可能晚于任务切换或激活请求。不能覆盖较新的状态提示。
+                if (!userSwitch && rotation && (activeDesktop != row.Key || activate == row.Key)) return;
                 if (!previewRate.Accept(kind)) throw new IOException(L.Get("CaptureFailed"));
                 if (image == null)
                 {
-                    PreviewHint.Text = L.Get(kind == "inactive" ? "InactiveFrame" : kind == "retry" ? "WaitingPreview" : "WaitingForIdle");
+                    if (kind == "inactive" && !userSwitch) activeDesktop = null;
+                    PreviewHint.Text = L.Get(kind == "busy" ? "WaitingForIdle" :
+                        PreviewRate.Hint(rotation, activeDesktop == row.Key, userSwitch, current.Busy));
                     if (previous != null) UpdateFrameDetail(row, kind == "inactive" ? "Inactive" : "FramePaused");
                     frameTimer.Interval = kind == "inactive" ? IdleInterval : TimeSpan.FromMilliseconds(150);
                     return;
@@ -529,7 +550,21 @@ sealed partial class Manager : DeskWindow
             "disconnected" => "DisplayLost", "reconnecting" => "Reconnecting", "unknown" => "UnknownHost", _ => "Connecting"
         };
         if (cleanupOnly && connected) label = "ExitOnly";
+        PowerState.Text = L.Get((string?)state?["usage"]?["power"] switch
+        {
+            "active" when connected => "PowerActive", "failed" => "PowerFailed", _ => "PowerIdle"
+        });
         StatusText.Text = L.Get(label) + ((bool?)state?["testing"] == true ? L.Get("TestMode") : "");
+        StatusPill.ToolTip = state?["usage"] is JsonObject usageSummary && (string?)usageSummary["origin"] is "Mcp" or "User" &&
+            (int?)usageSummary["remainingUsers"] is int count ? L.Format("LifetimeSummary",
+                (string?)usageSummary["origin"] == "Mcp" ? "MCP" : L.Get("UserOrigin"), count,
+                (bool?)usageSummary["managerOpen"] == true ? L.Get("WindowHeld") : "") : null;
+        bool blocked = (string?)state?["usage"]?["desktop"] == "blocked" &&
+            (string?)state?["usage"]?["reason"] is not ("locked" or "link_lost" or "recovering");
+        if (blocked && !cleanupBlocked && !SessionShutdown.IsNotice((string?)state?["detail"]) &&
+            (Notice.Visibility != Visibility.Visible || !NoticeText.Text.StartsWith(L.Get("NotIdle"), StringComparison.Ordinal)))
+            Notify(L.Get("ReviewExit"));
+        cleanupBlocked = blocked;
         StatusText.Foreground = (Brush)Resources[offline ? "Muted" : connected && !cleanupOnly ? "Green" : "Amber"];
         StatusPill.Background = (Brush)Resources[offline ? "OfflineTint" : connected && !cleanupOnly ? "GreenTint" : "AmberTint"];
         if ((string?)state?["detail"] is { Length: > 0 } detail && lastWarning != detail &&
@@ -573,7 +608,9 @@ sealed partial class Manager : DeskWindow
             ? Visibility.Visible : Visibility.Collapsed;
         SignOut.IsEnabled = !signingOut && !changing && (manualSignOut || !measureOnly);
         ReviewSignOut.Visibility = SignOut.Visibility == Visibility.Visible &&
-            (SessionShutdown.IsNotice(NoticeText.Text) || NoticeText.Text.StartsWith(L.Get("NotIdle"), StringComparison.Ordinal))
+            (SessionShutdown.IsNotice(NoticeText.Text) || NoticeText.Text.StartsWith(L.Get("NotIdle"), StringComparison.Ordinal) ||
+             NoticeText.Text == L.Get("ReviewExit") && (string?)state?["usage"]?["reason"] == "review_required" &&
+             reply?["tasks"] is JsonArray { Count: 0 })
             ? Visibility.Visible : Visibility.Collapsed;
         ReviewSignOut.IsEnabled = SignOut.IsEnabled;
         LaunchActions.Visibility = offline && !manualSignOut ? Visibility.Visible : Visibility.Collapsed;
@@ -611,6 +648,7 @@ sealed partial class Manager : DeskWindow
         DisplayMetrics.Text = showMetrics ? measuredCanvas : "";
         HeroDetail.Text = label switch
         {
+            "DisplayLost" when (string?)state?["usage"]?["recovering"] == "lock" => L.Get("UnlockReview"),
             "DisplayLost" => L.Get("LinkLost"), "UnknownHost" => L.Get("VerifyLink"),
             "SigningOut" => L.Get("SignOutWait"), "Stopped" => L.Get(manualSignOut ? "DoctorBusy" : firstRun ? "FirstOpen" : "StartHint"),
             "Connected" when showMetrics => L.Get("SkillHint"),
@@ -636,6 +674,9 @@ sealed partial class Manager : DeskWindow
                 string info = L.Format("ProcessInfo", t["pids"], t["queue"], t["holdMs"], windows.Length == 0 ? "—" : windows);
                 if ((string?)t["cleanupError"] is string failure) info += "\n" + failure;
                 if ((string?)t["requestState"] is string helpState) info += "\n" + HelpState(helpState);
+                if (t["receipt"] is JsonObject receipt)
+                    info += "\n" + L.Format("ActionReceipt", receipt["operationId"], receipt["delivery"]);
+                if ((string?)t["recoveryReason"] is "result_unknown" or "review_required") info += "\n" + L.Get("ReviewLock");
                 if (t["required"] is { } step) info += L.Format("RequiredStep", step);
                 if (t["lastAction"] is JsonObject last)
                     info += "\n" + L.Format("ActivityLine", last["operation"], last["elapsedMs"],
@@ -747,7 +788,7 @@ sealed partial class Manager : DeskWindow
         RejectRequest.Visibility = row.RequestId != null && !row.Manual ? Visibility.Visible : Visibility.Collapsed;
         RejectRequest.IsEnabled = !row.Ending && !changing && !row.Busy;
         PreviewHint.Text = row.Ending ? row.State : L.Get(row.Private ? "Shielded" : row.Manual ? "ManualActive" :
-            previewSuspended ? "ScaleBusy" : row.Busy && activate == row.Key ? "WaitingForIdle" : "WaitingPreview");
+            previewSuspended ? "ScaleBusy" : PreviewRate.Hint(rotation, activeDesktop == row.Key, activate == row.Key, row.Busy));
         var message = row.Request != null ? L.Format("RequestText", row.Request) : row.RequestId != null ? L.Get("NeedsHelp") : "";
         if (row.Detached) message = L.Get(row.ConnectionOnly ? "ConnectionHint" : "ReconnectHint") + (message.Length == 0 ? "" : "\n" + message);
         if (HelpText.Text != message)

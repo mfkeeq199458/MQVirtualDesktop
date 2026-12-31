@@ -15,7 +15,7 @@ $inputLines = @(
     '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"drag","arguments":{"path":[[0,0],[1]]}}}'
 )
 $expected = @(
-    'status','ensure_ready','list_tasks','force_end_task',
+    'status','enable_child_sessions','ensure_ready','list_tasks','finish_task','force_end_task',
     'screenshot','click','mouse_move','drag','scroll','key','type','launch','inspect','wait',
     'element','list_windows','clipboard_read','clipboard_write','ask_user','wait_stable','capabilities','window','wait_window','scroll_find','batch'
 )
@@ -30,7 +30,7 @@ foreach ($mode in 'generic','shared') {
     if ($response[0].result.protocolVersion -cne '2025-06-18') { throw 'MCP known version' }
     if (Compare-Object $expected $names -CaseSensitive) { throw "MCP tools $names" }
     $readonly = @($response[1].result.tools | Where-Object { $_.annotations.readOnlyHint } | ForEach-Object { $_.name })
-    if ('status' -notin $readonly -or 'ensure_ready' -in $readonly) { throw 'Desktop startup annotations' }
+    if ('status' -notin $readonly -or 'enable_child_sessions' -in $readonly -or 'ensure_ready' -in $readonly) { throw 'Desktop startup annotations' }
     # 重复列举不能复用已挂入上一个响应的 JsonNode。
     if (($response[1].result | ConvertTo-Json -Depth 20) -cne ($response[8].result | ConvertTo-Json -Depth 20)) {
         throw 'MCP schema changed between requests'
@@ -49,7 +49,75 @@ foreach ($removed in '--dedicated', '--codex') {
     if ($LASTEXITCODE -ne 2) { throw "Expected usage error for $removed, got exit code $LASTEXITCODE" }
 }
 
+$compact = 'status','enable_child_sessions','launch','list_tasks','finish_task','force_end_task','list_windows','window','inspect','screenshot','wait','mouse','keyboard','element','batch','clipboard_read','clipboard_write','ask_user'
+foreach ($shared in $false,$true) {
+    $options = @('mcp','--compact')
+    if ($shared) { $options += '--shared' }
+    $raw = $inputLines[2] | & $client @options
+    $tools = ($raw | ConvertFrom-Json -Depth 64).result.tools
+    if ($LASTEXITCODE -or $tools.Count -ne 18 -or (Compare-Object $compact $tools.name -CaseSensitive)) { throw 'Compact discovery' }
+    $read = @($tools | Where-Object { $_.annotations.readOnlyHint } | ForEach-Object { $_.name })
+    if (Compare-Object @('status','list_tasks','list_windows','inspect','screenshot','wait') $read -CaseSensitive) { throw 'Compact read permissions' }
+    foreach ($t in $tools) {
+        if ($t.name -in 'enable_child_sessions','finish_task','force_end_task' -and !$t.annotations.destructiveHint) { throw 'Missing close annotation' }
+    }
+    Write-Output "Compact shared=$shared OK: $($tools.Count) tools, $([Text.Encoding]::UTF8.GetByteCount($raw)) bytes"
+}
+
 if (!$Extended) { return }
+# Missing shared metadata is a hard guard before dispatch. Even valid launch samples cannot start a host.
+$compactBad = @(
+    '{"name":"mouse","arguments":{"action":"move","x":1,"y":2,"button":"left"}}'
+    '{"name":"mouse","arguments":{"action":"drag","path":[[0,0],[1,1]],"space":"image"}}'
+    '{"name":"keyboard","arguments":{"action":"type","keys":"x"}}'
+    '{"name":"element","arguments":{"action":"scroll_find","element":"e"}}'
+    '{"name":"wait","arguments":{"target":"window","state":"closed"}}'
+    '{"name":"wait","arguments":{"target":"stable","timeout":5001}}'
+    '{"name":"launch","arguments":{"prepareOnly":true,"args":"x"}}'
+    '{"name":"status","arguments":{"probeCapture":true}}'
+    '{"name":"enable_child_sessions","arguments":{"confirmed":true}}'
+    '{"name":"finish_task","arguments":{"force":true}}'
+    '{"name":"click","arguments":{"x":1,"y":1}}'
+    '{"name":"mouse","arguments":{"action":"logoff"}}'
+)
+$compactGood = @(
+    '{"name":"status","arguments":{}}'
+    '{"name":"status","arguments":{"details":true,"probeCapture":false}}'
+    '{"name":"launch","arguments":{"prepareOnly":true}}'
+    '{"name":"launch","arguments":{"folder":"C:\\Example"}}'
+    '{"name":"mouse","arguments":{"action":"click","x":1,"y":1}}'
+    '{"name":"mouse","arguments":{"action":"move","x":1,"y":2}}'
+    '{"name":"mouse","arguments":{"action":"scroll","x":1,"y":2,"direction":"up"}}'
+    '{"name":"mouse","arguments":{"action":"drag","path":[[0,0],[1,1]]}}'
+    '{"name":"keyboard","arguments":{"action":"key","keys":"enter"}}'
+    '{"name":"keyboard","arguments":{"action":"type","text":"abc"}}'
+    '{"name":"wait","arguments":{"target":"element","window":"w","name":"a"}}'
+    '{"name":"wait","arguments":{"target":"window","window":"w","state":"closed"}}'
+    '{"name":"wait","arguments":{"target":"stable","timeout":500}}'
+    '{"name":"element","arguments":{"action":"scroll_find","window":"w","container":"c","name":"abc"}}'
+    '{"name":"element","arguments":{"action":"invoke","element":"e"}}'
+    '{"name":"enable_child_sessions","arguments":{}}'
+    '{"name":"finish_task","arguments":{}}'
+)
+$cases = foreach ($p in ($compactBad + $compactGood)) { '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":' + $p + '}' }
+$checks = @($cases | & $client mcp --shared --compact | ForEach-Object { $_ | ConvertFrom-Json })
+if ($LASTEXITCODE -or $checks.Count -ne $cases.Count) { throw 'Compact response count' }
+for ($i = 0; $i -lt $cases.Count; ++$i) {
+    if (!$checks[$i].result.isError -or ($checks[$i].result.content[0].text -match 'threadId') -ne ($i -ge $compactBad.Count)) {
+        throw "Compact validation $i"
+    }
+    if ($PSVersionTable.PSVersion -ge [version]'7.4') {
+        $call = ($cases[$i] | ConvertFrom-Json).params
+        $tool = $tools | Where-Object name -CEQ $call.name
+        $matchesSchema = $false
+        if ($tool) {
+            $schema = $tool.inputSchema | ConvertTo-Json -Compress -Depth 64
+            $matchesSchema = $call.arguments | ConvertTo-Json -Compress -Depth 64 | Test-Json -Schema $schema -ErrorAction SilentlyContinue
+        }
+        if ($matchesSchema -ne ($i -ge $compactBad.Count)) { throw "Compact schema mismatch $i" }
+    }
+}
+Write-Output "Compact: $($compactBad.Count) invalid, $($compactGood.Count) valid OK"
 # 隔离验证通道绝不能登录正式桌面。
 $isolated = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ensure_ready","arguments":{}}}' |
     & $client verify-stdio | ConvertFrom-Json
@@ -72,6 +140,10 @@ if ((Compare-Object $actions $element.properties.action.enum -CaseSensitive) -or
 
 # 所有请求都经不受信的调用方发出。有效参数应到达宿主校验，非法参数应更早拒绝。
 $bad = @(
+    '{"name":"finish_task","arguments":{"owner":"other"}}'
+    '{"name":"enable_child_sessions","arguments":{"confirmed":true}}'
+    '{"name":"finish_task","arguments":{"force":true}}'
+    '{"name":"finish_task","arguments":{"usageId":"stale"}}'
     ('{"name":"batch","arguments":{"window":"w","steps":[{"action":"set_value","name":"box","value":"' + ('😀' * 501) + '"}]}}')
     '{"name":"click","arguments":{"label":1}}'
     '{"name":"click","arguments":{"label":1,"observation":"0123456789abcdef0123456789abcdef","x":1}}'
@@ -149,6 +221,9 @@ $bad = @(
     '{"name":"wait_stable","arguments":{"timeout":5001}}'
 )
 $good = @(
+    '{"name":"enable_child_sessions","arguments":{}}'
+    '{"name":"finish_task","arguments":{}}'
+    '{"name":"finish_task","arguments":{"usageId":"0123456789abcdef0123456789abcdef"}}'
     '{"name":"status","arguments":{}}'
     '{"name":"ensure_ready","arguments":{}}'
     '{"name":"launch","arguments":{"folder":"C:\\Example"}}'

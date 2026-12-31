@@ -39,6 +39,7 @@ sealed partial class Picture : DeskWindow
         this.pinned = pinned;
         closeOnExit = monitor != null;
         InitializeComponent();
+        WindowPresence.Track(this, launch);
         zoom = new PreviewZoom(Viewport, View, Percent, Toggle);
         if (initialZoom is { } position) zoom.Restore(position);
         Topmost = pinned;

@@ -347,6 +347,8 @@
                                     </StackPanel>
                                     <StackPanel x:Name="GeneralPanel">
                                         <TextBlock Style="{StaticResource Title}" Text="{ui:Loc General}"/>
+                                        <CheckBox x:Name="KeepAwake" Content="{ui:Loc KeepAwake}" Margin="0,12,0,3"/>
+                                        <TextBlock x:Name="PowerState" TextWrapping="Wrap"/>
                                         <CheckBox x:Name="AutoOpen" Content="{ui:Loc AutoOpen}" Margin="0,18"/>
                                         <TextBlock Text="{ui:Loc Resolution}" Margin="0,0,0,7"/>
                                         <ComboBox Height="34" x:Name="Resolution" SelectedIndex="0">

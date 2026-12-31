@@ -15,6 +15,49 @@ public sealed partial class HostForm
     long startedAt, reconnectStarted;
     bool lost, locked, reconnecting, checking, ending, awaitingAgent, probing;
     string? frozenKeys;
+    long parentLogon;
+    LocalSession.Child? originalChild;
+    bool lockRecovery;
+    long reviewStarted;
+
+    bool SameLogin() => parentLogon > 0 && LocalSession.Snapshot(parent).Logon == parentLogon &&
+        originalChild is { } child && child.Id == Common.State.BoundChild && LocalSession.Matches(child, LocalSession.CurrentChild());
+
+    void PauseForLock()
+    {
+        locked = true;
+        reviewStarted = 0;
+        if (lost && !reconnecting) return;
+        lockRecovery = !Common.Testing && !lost && !ending && !lifetime.Closing && !UserControl &&
+            !Common.State.CleanupOnly && resize == null && submittedAfter < 0 && SameLogin();
+        LoseDisplay(L.Get("ParentLocked"), lockRecovery);
+    }
+
+    void RecoverLock()
+    {
+        if (!lockRecovery || !lost || locked || reconnecting || ending || _closing) return;
+        try
+        {
+            if (!SameLogin() || !LocalSession.Unlocked(parent) || !WtsActive() ||
+                (int)((dynamic)_rdp.Ocx).Connected != 1) throw new IOException();
+            VerifyOriginal();
+            var proof = AgentCall("host_check");
+            if ((bool?)proof["stable"] != true)
+            {
+                if (reviewStarted == 0) reviewStarted = Environment.TickCount64;
+                if (Environment.TickCount64 - reviewStarted < 45000) return;
+                throw new IOException();
+            }
+            Reconnect(automatic: true);
+        }
+        catch
+        {
+            lockRecovery = false;
+            Common.State.Lifetime = UsageStatus();
+            if (!awaitingAgent) Try(() => Common.State.Write("disconnected", L.Get("VerifyLink"), _width, _height));
+        }
+    }
+    bool cancelledSystemExit;
     sealed record ResizeRequest(int Revision, int Generation, Canvas? Target, string Operation);
     ResizeRequest? resize;
     bool dropScaleFinish;
@@ -87,9 +130,12 @@ public sealed partial class HostForm
         var r = c.Call(new JsonObject
         {
             ["op"] = op, ["hostPid"] = self.Id, ["hostStarted"] = start, ["session"] = child, ["parent"] = parent,
+            ["forLock"] = op == "host_freeze" && lockRecovery,
+            ["restore"] = op == "host_open" && lockRecovery ? System.Text.Json.JsonSerializer.SerializeToNode(lifetime.RecoveryUses()) : null,
+            ["parentLogon"] = parentLogon, ["childLogon"] = originalChild?.Logon,
             ["keys"] = frozenKeys, ["revision"] = revision, ["cleanupOnly"] = state.CleanupOnly,
             ["scaleIdle"] = op == "host_beat" && resize == null,
-            ["observed"] = op == "host_beat" ? observed ?? Environment.TickCount64 : null
+            ["observed"] = op is "host_beat" or "host_open" ? observed ?? Environment.TickCount64 : null
         }, timeout, op.StartsWith("host_probe", StringComparison.Ordinal) ? 5000 : op == "host_freeze" ? 500 : SessionLink.BeatTimeoutMs);
         if ((bool?)r["ok"] != true) throw new InvalidOperationException((string?)r["error"] ?? L.Get("VerifyLink"));
         if (generation != state.Connection || (string?)r["launchId"] != state.LaunchId || (int?)r["parent"] != parent ||
@@ -108,6 +154,7 @@ public sealed partial class HostForm
         int generation = Common.State.Connection;
         try
         {
+            if (lost && power.Status == "failed") UpdatePower(null);
             bool conflict = watch?.Conflict == true;
             watch?.Sample(Common.State.BoundChild);
             if (!conflict && watch?.Conflict == true && !lost)
@@ -120,20 +167,27 @@ public sealed partial class HostForm
                 // 暂时查询不到会话号不能等同于已注销。原进程仍活着时保留宿主。
                 if (++missing >= 2 && OriginalExited())
                 {
+                    UpdatePower(null);
+                    Common.State.Lifetime = UsageStatus();
                     SessionLog.Write("ended", Common.State.BoundChild);
                     Common.State.BoundChild = -1;
                     Common.State.Write("ended", L.Get("SessionEnded"), _width, _height);
+                    if (explicitQuit) { lifetime.SystemEnding(true); await channels.CloseManagers(); }
                     Quit();
                     return;
                 }
             }
             else missing = 0;
-            if (!LocalSession.Unlocked(parent))
+            var phaseNow = LocalSession.Snapshot(parent).State;
+            if (phaseNow != LocalSession.Phase.Unlocked)
             {
-                if (!lost || reconnecting) LoseDisplay(L.Get("ParentLocked"));
+                if (phaseNow == LocalSession.Phase.Locked) PauseForLock();
+                else LoseDisplay(L.Get("ParentLocked"));
                 return;
             }
+            if (!Common.Testing) locked = false;
             if (reconnecting || locked || ending) return;
+            if (lockRecovery && !awaitingAgent) { RecoverLock(); return; }
             if (lost)
             {
                 if (awaitingAgent)
@@ -146,7 +200,8 @@ public sealed partial class HostForm
                         (string?)proof["keys"] is not string keys || frozenKeys != null && frozenKeys != keys) return;
                     VerifyOriginal();
                     frozenKeys = keys;
-                    Common.State.Write("disconnected", L.Get("LinkLost"), _width, _height);
+                    Common.State.Write("disconnected", L.Get(cancelledSystemExit ? "EndCancelled" : "LinkLost"), _width, _height);
+                    cancelledSystemExit = false;
                     awaitingAgent = false;
                 }
                 return;
@@ -157,7 +212,20 @@ public sealed partial class HostForm
             Isolation();
             var r = await Task.Run(() => AgentCall("host_beat", expectedGeneration: generation, observed: observed));
             if (_closing || lost || generation != Common.State.Connection) return;
+            // 等待代理响应时也可能发生锁定，不能继续使用上一轮的运行状态申请防睡眠。
+            var afterBeat = LocalSession.Snapshot(parent).State;
+            if (afterBeat != LocalSession.Phase.Unlocked)
+            {
+                if (afterBeat == LocalSession.Phase.Locked) PauseForLock();
+                else LoseDisplay(L.Get("ParentLocked"));
+                return;
+            }
+            if ((bool?)r["available"] != true || Environment.TickCount64 - observed >= SessionLink.BeatTimeoutMs)
+                throw new IOException(L.Get("ConnectionChanged"));
             RememberDisplay(r);
+            if (!Common.Testing) UpdatePower(r["cleanupState"] as JsonObject);
+            if (r["cleanupState"] is JsonObject states)
+                lifetime.Observe(token => (string?)states[token] ?? "absent");
             if (r["scaleRevision"] is JsonValue rev && resize == null)
             {
                 resizeRevision = rev.GetValue<int>();
@@ -167,6 +235,29 @@ public sealed partial class HostForm
             }
             if (r["requests"] is JsonArray requests) UpdateRequests(requests);
             bool update = false;
+            string? phase = (string?)r["shutdown"];
+            int attempt = (int)r["shutdownAttempt"]!;
+            bool newAttempt = Common.State.ShutdownAttempt != attempt;
+            if (!Common.State.ObserveAttempt(attempt)) return;
+            ObserveShutdown(phase, attempt);
+            var cancelled = SessionShutdown.Notice((string?)r["shutdownReason"]);
+            if (phase != shutdownState || newAttempt)
+            {
+                if (phase == "cancelled" && attempt > 0 && !Common.Testing)
+                    ShowWarning(cancelled);
+                shutdownState = phase;
+                update = true;
+            }
+            if (!Common.Testing)
+            {
+                var summary = UsageStatus();
+                if (!JsonNode.DeepEquals(summary, Common.State.Lifetime))
+                {
+                    Common.State.Lifetime = summary;
+                    update = true;
+                    SessionLog.Write("lifetime-" + (string?)summary["desktop"], Common.State.BoundChild);
+                }
+            }
             if (Common.State.Adaptive && resize == null && (bool?)r["resizing"] == false &&
                 actualWidth > 0 && actualHeight > 0 && (actualWidth != _width || actualHeight != _height))
             {
@@ -180,18 +271,7 @@ public sealed partial class HostForm
                 Common.State.Timing["firstFrame"] = ms;
                 update = true;
             }
-            string? phase = (string?)r["shutdown"];
-            int attempt = (int)r["shutdownAttempt"]!;
-            var cancelled = SessionShutdown.Notice((string?)r["shutdownReason"]);
-            if (phase != shutdownState || Common.State.ShutdownAttempt != attempt)
-            {
-                if (phase == "cancelled" && attempt > 0 && !Common.Testing)
-                    ShowWarning(cancelled);
-                shutdownState = phase;
-                Common.State.ShutdownAttempt = attempt;
-                update = true;
-            }
-            if (update) Common.State.Write(phase is "checking" or "requested" ? "signing-out" :
+            if (update && !(submittedAfter >= 0 && attempt <= submittedAfter)) Common.State.Write(phase is "checking" or "requested" ? "signing-out" :
                 phase == "unknown" ? "unknown" : "logged-in", phase switch
                 {
                     "checking" or "requested" => L.Get("EndRequested"), "cancelled" => cancelled,
@@ -200,9 +280,14 @@ public sealed partial class HostForm
         }
         catch (Exception e)
         {
-            if (!_closing && !lost && generation == Common.State.Connection) LoseDisplay(e.Message);
+            if (!_closing && !lost && generation == Common.State.Connection)
+            {
+                if (e.Message == L.Get("ParentLocked") && LocalSession.Snapshot(parent).State == LocalSession.Phase.Locked)
+                    PauseForLock();
+                else LoseDisplay(e.Message);
+            }
         }
-        finally { checking = false; }
+        finally { checking = false; CheckUsage(); }
     }
 
     string? shutdownState = "idle";
@@ -217,14 +302,27 @@ public sealed partial class HostForm
         catch { return false; }
     }
 
-    void LoseDisplay(string message)
+    void LoseDisplay(string message, bool forLock = false)
     {
-        if (_closing || lost && !reconnecting) return;
+        if (_closing) return;
+        if (lost && !reconnecting)
+        {
+            if (lockRecovery && !forLock)
+            {
+                lockRecovery = false;
+                Common.State.Lifetime = UsageStatus();
+                Try(() => Common.State.Write(awaitingAgent ? "unknown" : "disconnected", message, _width, _height));
+            }
+            return;
+        }
+        if (!forLock) lockRecovery = false;
+        UpdatePower(null);
         SessionLog.Write("display-lost", Common.State.BoundChild);
         HideControl(false);
         controlHeld = false;
-        ++_attempt;
+        if (!forLock) ++_attempt;
         lost = true;
+        Common.State.Lifetime = UsageStatus();
         requestMenu.Visible = false;
         reconnecting = false;
         resizeTimer.Stop();
@@ -244,6 +342,8 @@ public sealed partial class HostForm
         }
         catch
         {
+            lockRecovery = false;
+            Common.State.Lifetime = UsageStatus();
             Common.State.Write("unknown", L.Get("VerifyLink"), _width, _height);
         }
     }
@@ -254,16 +354,25 @@ public sealed partial class HostForm
         catch (Exception e) { MessageBox.Show(e.Message, L.Get("Reconnect")); }
     }
 
-    void Reconnect()
+    void Reconnect(bool automatic = false)
     {
-        if (_closing || !_loggedIn || locked || ending || awaitingAgent || !lost || reconnecting ||
+        if (_closing || lifetime.Closing && (submittedAfter < 0 || exiting) || !_loggedIn || locked || ending || awaitingAgent || !lost || reconnecting ||
             !LocalSession.Unlocked(parent))
             throw new InvalidOperationException(L.Get("Unavailable"));
+        if (!automatic && lockRecovery) throw new InvalidOperationException(L.Get("UnlockReview"));
         VerifyOriginal();
         var before = AgentCall("host_check");
         if ((bool?)before["awaitingSignOut"] != false) throw new InvalidOperationException(L.Get("EndRequested"));
         if ((bool?)before["stable"] != true || frozenKeys != null && frozenKeys != (string?)before["keys"])
             throw new InvalidOperationException(L.Get("VerifyLink"));
+        // A frozen agent cannot deliver a cancellation heartbeat. Only reopen after its
+        // authenticated check confirms that no sign-out is outstanding.
+        if (submittedAfter >= 0)
+        {
+            if ((bool?)before["available"] != false || (string?)before["shutdown"] is not ("idle" or "cancelled" or "unknown"))
+                throw new InvalidOperationException(L.Get("VerifyLink"));
+            CancelExit();
+        }
         frozenKeys = (string)before["keys"]!;
         reconnecting = true;
         reconnectStarted = Environment.TickCount64;
@@ -280,6 +389,7 @@ public sealed partial class HostForm
             }
             else
             {
+                if (automatic) throw new IOException(L.Get("VerifyLink"));
                 loginComplete = false;
                 Connect(reconnect: true);
             }
@@ -292,20 +402,22 @@ public sealed partial class HostForm
         VerifyOriginal();
         Isolation();
         if (locked || !WtsActive()) throw new InvalidOperationException(L.Get("LinkLost"));
+        if (lockRecovery && !SameLogin()) throw new IOException(L.Get("VerifyLink"));
         var reply = AgentCall("host_open");
         if ((string?)reply["keys"] != frozenKeys || (bool?)reply["available"] != true)
             throw new InvalidOperationException(L.Get("VerifyLink"));
         RememberDisplay(reply);
         Common.State.Timing["reconnect"] = Environment.TickCount64 - reconnectStarted;
+        lost = reconnecting = lockRecovery = false;
+        Common.State.Lifetime = UsageStatus();
         Common.State.Write("logged-in", LoginNotice(), _width, _height);
-        lost = reconnecting = false;
         SessionLog.Write("reconnected", Common.State.BoundChild);
         frozenKeys = null;
     }
 
     async Task<JsonObject> ControlRequest(string op, string? preset)
     {
-        if (_closing) throw new InvalidOperationException(L.Get("HostLost"));
+        if (_closing || lifetime.Closing && op != "reconnect") throw new InvalidOperationException(L.Get("HostLost"));
         switch (op)
         {
             case "control" when !Common.Testing:
@@ -560,42 +672,46 @@ public sealed partial class HostForm
 
     void SessionMessage(int message, nint wParam, nint lParam)
     {
+        if (!_closing && message == 0x0218 && (int)wParam is 4 or 7 or 18 && _loggedIn)
+            LoseDisplay(L.Get("LinkLost"));
         if (!_closing && message == 0x02B1 && (int)lParam == parent)
         {
             if ((int)wParam is 2 or 4 or 7)
             {
+                if ((int)wParam == 7 && _loggedIn) { PauseForLock(); return; }
                 locked = true;
                 if (_loggedIn) LoseDisplay(L.Get("LinkLost"));
                 else Fail(L.Get("LinkLost"));
             }
-            else if ((int)wParam is 1 or 3 or 8) locked = false;
-        }
-        if (!_closing && message == 0x0011)
-        {
-            ending = true;
-            if (_loggedIn) LoseDisplay(L.Get("LinkLost"));
-            else ++_attempt;
-            CleanupStartup();
-        }
-        if (!_closing && message == 0x0016 && wParam == 0)
-        {
-            ending = false;
-            if (!_loggedIn) Quit();
-            else if (lost)
+            else if ((int)wParam is 1 or 3 or 8)
             {
-                // 退出被系统否决，只重新核验原实例。后续重接仍需用户发起，任务保持暂停。
-                try
-                {
-                    VerifyOriginal();
-                    var proof = AgentCall("host_check");
-                    var keys = (string?)proof["keys"];
-                    if ((bool?)proof["available"] != false || frozenKeys != null && keys != frozenKeys) throw new IOException();
-                    frozenKeys = keys;
-                    awaitingAgent = false;
-                    Common.State.Write("disconnected", L.Get("EndCancelled"), _width, _height);
-                }
-                catch { awaitingAgent = true; Common.State.Write("unknown", L.Get("VerifyLink"), _width, _height); }
+                if ((int)wParam != 8 && lockRecovery) LoseDisplay(L.Get("LinkLost"));
+                locked = !LocalSession.Unlocked(parent);
+                if (!locked && lockRecovery) BeginInvoke(() => MonitorDisplay(this, EventArgs.Empty));
             }
         }
+        if (_closing || message is not (0x0011 or 0x0016)) return;
+        bool begin = message == 0x0011 || wParam != 0;
+        ending = begin;
+        if (ending) UpdatePower(null);
+        lifetime.SystemEnding(ending);
+        if (message == 0x0011 && !_loggedIn) ++_attempt;
+        // Never wait on the agent, registry or RDP while answering Windows' query.
+        BeginInvoke(() =>
+        {
+            if (_closing) return;
+            if (begin)
+            {
+                if (_loggedIn && (!lost || lockRecovery)) LoseDisplay(L.Get(ending ? "LinkLost" : "EndCancelled"));
+                CleanupStartup();
+            }
+            else if (!_loggedIn) Quit();
+            else if (lost)
+            {
+                // After cancellation re-verify the frozen agent before offering manual reconnect.
+                cancelledSystemExit = awaitingAgent;
+                Try(() => Common.State.Write(awaitingAgent ? "unknown" : "disconnected", L.Get("EndCancelled"), _width, _height));
+            }
+        });
     }
 }

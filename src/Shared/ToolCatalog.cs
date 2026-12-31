@@ -49,7 +49,7 @@ static class ToolCatalog
             bool nonblank = key is "observation" or "container" or "subtree" or "message" or "query" or "command" or "folder" or "window" or "element" or "keys" || name is "wait" or "scroll_find";
             field["pattern"] = nonblank ? @"^(?=[\s\S]*\S)[^\u0000]+$" : @"^[^\u0000]*$";
             if (nonblank || name == "type") field["minLength"] = 1;
-            if (key is "observation" or "taskId")
+            if (key is "observation" or "taskId" or "usageId")
             {
                 field["pattern"] = "^[0-9a-f]{32}$";
                 field["minLength"] = 32;
@@ -65,7 +65,7 @@ static class ToolCatalog
         var tool = new JsonObject { ["name"] = name, ["description"] = L.Get(description), ["inputSchema"] = schema };
         if (name is "list_tasks" or "status" or "screenshot" or "wait_stable" or "list_windows" or "inspect" or "wait" or "wait_window" or "capabilities")
             tool["annotations"] = new JsonObject { ["readOnlyHint"] = true };
-        if (name == "force_end_task")
+        if (name is "enable_child_sessions" or "force_end_task" or "finish_task")
             tool["annotations"] = new JsonObject { ["readOnlyHint"] = false, ["destructiveHint"] = true };
         return tool;
     }
@@ -85,8 +85,10 @@ static class ToolCatalog
     static readonly JsonArray Definitions =
     [
         Tool("status", "DesktopStatus"),
+        Tool("enable_child_sessions", "EnableTool"),
         Tool("ensure_ready", "EnsureReady"),
         Tool("list_tasks", "ListTasks"),
+        Tool("finish_task", "FinishTask", new() { ["usageId"] = Property("string", "UsageId") }),
         Tool("force_end_task", "ForceEndTool", new JsonObject
         {
             ["taskId"] = Property("string", "ForceTaskId")
@@ -219,7 +221,7 @@ static class ToolCatalog
 
     public static string? Validate(string name, JsonObject args, bool routed = false)
     {
-        if (routed && name is ("status" or "ensure_ready")) return L.Get("UnknownTool");
+        if (routed && name is ("status" or "enable_child_sessions" or "ensure_ready" or "finish_task")) return L.Get("UnknownTool");
         if (!Schemas.TryGetValue(name, out var schema)) return L.Get("UnknownTool");
         var properties = schema["properties"]!.AsObject();
         if (schema["required"]!.AsArray().Any(n => args[(string)n!] == null))

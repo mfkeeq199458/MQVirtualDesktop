@@ -74,9 +74,27 @@ static class WindowAccess
 
     public static nint Verify(WindowTarget target, bool inAgent = false)
     {
+        if (!VisibleIn((nint)target.Handle, target.Tile)) throw new InvalidOperationException(L.Get("WindowChanged"));
+        return VerifyIdentity(target, inAgent);
+    }
+
+    internal static bool ShellHidden(int cloak, Rectangle frame, Rectangle tile) =>
+        cloak == 2 && frame.Width > 0 && frame.Height > 0 && tile.Contains(frame);
+
+    internal static void ReviewLocked(WindowTarget target, Layer layer, bool inactive)
+    {
+        if (target.Key != layer.Key || target.Tile != layer.Tile) throw new InvalidOperationException(L.Get("WindowChanged"));
+        if (!inactive) { Verify(target, inAgent: true); return; }
+        var h = VerifyIdentity(target, inAgent: true);
+        if (!IsWindowVisible(h) || IsIconic(h) || DwmGetWindowAttribute(h, 14, out int cloak, sizeof(int)) != 0 ||
+            !ShellHidden(cloak, FrameOf(h), layer.Tile)) throw new InvalidOperationException(L.Get("WindowChanged"));
+    }
+
+    static nint VerifyIdentity(WindowTarget target, bool inAgent)
+    {
         nint h = (nint)target.Handle;
         int pid = RequirePid(h);
-        if (pid != target.Pid || !VisibleIn(h, target.Tile)) throw new InvalidOperationException(L.Get("WindowChanged"));
+        if (pid != target.Pid) throw new InvalidOperationException(L.Get("WindowChanged"));
         using var p = Process.GetProcessById(pid);
         if (SessionOf(pid) != CurrentSession || p.StartTime.ToUniversalTime().Ticks != target.Started)
             throw new InvalidOperationException(L.Get("WindowChanged"));
