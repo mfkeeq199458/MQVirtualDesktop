@@ -1,4 +1,8 @@
-# MQ Virtual Desktop 1.0.3
+# MQ Virtual Desktop for Windows
+
+Let Codex operate apps on a separate desktop while you keep working on yours.
+
+[Download for Windows x64](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest) · [Quick start](#initial-setup-and-manual-use) · [Connect Codex](#connect-codex) · [中文](README.md)
 
 [![Windows CI](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/build.yml)
 [![Tests](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml)
@@ -8,11 +12,9 @@
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 
-[中文](README.md) · [Release notes (Chinese)](CHANGELOG.md) · [User guide](UserGuide.md) · [中文使用说明](使用说明.md) · [Optional skill](skills/mqvirtualdesktop/SKILL.md)
+MQ Virtual Desktop runs apps in a Windows child session on your PC. Use the desktop manually or connect AI agents to the built-in **MCP server** for computer use, desktop automation and GUI testing. No separate virtual machine is required.
 
-Open a test desktop in a Windows child session on your PC. Use apps directly or let separate AI conversations work on their own tasks through MCP. The manager keeps **up to four tasks** open and queues mouse and keyboard input one action at a time.
-
-100% AI-built. 0% human.
+Each AI conversation can manage its own task. Watch **up to four tasks** live while MQ queues mouse and keyboard input one action at a time.
 
 ![Parallel mode showing four ready tasks, each with a read-only preview and an input queue](images/overview-en.jpg)
 
@@ -22,9 +24,23 @@ In a task's read-only preview, double-click or press **F11** to toggle full scre
 
 > **Save your work on the main desktop first.** Both sessions share your Windows account, files, network and some single-instance apps. Have a backup connection ready if you work remotely.
 
-## Run a test with AI
+## Connect Codex
 
-Once MCP is connected, describe the task and the expected result. For example, “Open `C:\Reports` on the test desktop, enter the Pictures folder, select all items and report the count.” The desktop starts on demand. The AI can recheck windows and continue after temporary conflicts.
+After extracting the ZIP, add this entry to your Codex `config.toml` or update the existing entry. Replace `command` with the full path to `MQVirtualDesktop.exe`. Use one MCP process per conversation.
+
+```toml
+[mcp_servers.mqvirtualdesktop]
+command = 'C:\Tools\MQVirtualDesktop\MQVirtualDesktop.exe'
+args = ["mcp"]
+```
+
+Once the configuration takes effect, try this read-only task. Replace the path with a local folder that contains no sensitive data.
+
+> Use mqvirtualdesktop to open `C:\Reports` on the test desktop. Select all visible items in the folder and report the selection count. Do not open or modify any files.
+
+The desktop starts on demand. For a GUI test, ask Codex to launch your app and report which buttons are enabled in its settings window.
+
+[Release notes (Chinese)](CHANGELOG.md) · [User guide](UserGuide.md) · [中文使用说明](使用说明.md) · [Optional skill](skills/mqvirtualdesktop/SKILL.md)
 
 ## Initial setup and manual use
 
@@ -57,6 +73,10 @@ Use `MQVirtualDesktop.exe mcp` for one process per conversation. A shared proces
 Minimize to step away. After saving, choose **Exit** in the tray to close tasks normally and sign out the test desktop. **Sign out desktop** in the manager is separate. If the host stops responding or exits unexpectedly, verify the session number before using `注销桌面.cmd`.
 
 An MCP-created desktop closes after the last `finish_task` when no user window or blocker remains. Disconnected clients have 15 seconds to reconnect. User-created desktops never sign out automatically when MCP disconnects. The default `mcp` / `mcp --shared` preserves legacy calls (27 tools). Clients supporting conditional schemas can append `--compact` (18 tools).
+
+## About the project
+
+100% AI-built. 0% human.
 
 ## Contributing
 

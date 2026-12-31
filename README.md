@@ -1,4 +1,8 @@
-# MQ 虚拟桌面 1.0.3
+# MQ Virtual Desktop｜给 AI 一个单独的 Windows 桌面
+
+让 Codex 在测试桌面操作软件，你可以在主桌面继续工作。
+
+[下载 Windows x64 版](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest) · [首次安装](#首次安装和手动使用) · [接入 Codex](#接入-codex) · [English](README.en.md)
 
 [![Windows CI](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/build.yml)
 [![Tests](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml)
@@ -8,11 +12,11 @@
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 
-[English](README.en.md) · [版本更新](CHANGELOG.md) · [中文使用说明](使用说明.md) · [English guide](UserGuide.md) · [可选技能](skills/mqvirtualdesktop/SKILL.md)
+MQ 虚拟桌面在本机 Windows 子会话中运行应用。你可以手动操作，也可以通过内置的 **MCP Server** 让 AI 助手执行桌面自动化和 GUI 测试，无需另装虚拟机。
 
-在同一台 Windows 电脑上开一个测试桌面。你可以直接操作应用，也可以让不同的 AI 对话通过 MCP 分别处理任务。管理器最多保留 **4 个任务**，真实键鼠输入按顺序执行。
+不同 AI 对话可以分别管理任务。你可以同时预览最多 **4 个任务**，真实键鼠输入按顺序执行。
 
-纯AI工程，含人量0%。
+MQ Virtual Desktop gives AI agents a separate Windows desktop for computer use, desktop automation and GUI testing via MCP.
 
 ![并行模式下，管理器用四张卡片展示各区域的预览、就绪状态和输入队列](images/overview-zh.jpg)
 
@@ -22,9 +26,23 @@
 
 > **启动前请保存主桌面的工作。** 两个会话共享 Windows 账户、文件、网络及部分单实例应用。远程操作时请准备备用连接。
 
-## 直接让 AI 测试
+## 接入 Codex
 
-已经接入 MCP 时，直接告诉 AI 要测试的程序或文件夹和预期结果。例如“在测试桌面打开 `C:\Reports`，进入图片目录，全选并告诉我选中了多少项”。后台按需启动。遇到临时窗口冲突，AI 可以重新核对窗口并继续。
+解压后，在 Codex 的 `config.toml` 中添加以下配置。如果已有同名配置，请更新原条目。将 `command` 换成解压目录中 `MQVirtualDesktop.exe` 的完整路径，每个对话使用独立的 MCP 进程。
+
+```toml
+[mcp_servers.mqvirtualdesktop]
+command = 'C:\Tools\MQVirtualDesktop\MQVirtualDesktop.exe'
+args = ["mcp"]
+```
+
+配置生效后，可以先用一个只读任务验证连接。把路径换成本机已有的非敏感文件夹。
+
+> 使用 mqvirtualdesktop 在测试桌面打开 `C:\Reports`，全选当前目录中可见的项目，告诉我选中了多少项。不要打开或修改文件。
+
+测试桌面会按需启动。你还可以让 Codex 打开待测应用，检查设置窗口中的按钮是否可用，并报告实际结果。
+
+[版本更新](CHANGELOG.md) · [中文使用说明](使用说明.md) · [English guide](UserGuide.md) · [可选技能](skills/mqvirtualdesktop/SKILL.md)
 
 ## 首次安装和手动使用
 
@@ -57,6 +75,10 @@
 暂时离开请最小化窗口。保存工作后，右键托盘选“退出”可正常关闭任务并注销测试桌面。管理器的“注销桌面”仍为独立操作；宿主无响应或意外退出时才使用 `注销桌面.cmd`，请先核对会话号。
 
 MCP 创建的桌面在最后一方 `finish_task` 且没有用户窗口或阻塞后自动收尾；进程断线保留 15 秒重连期。用户创建的桌面不会因 MCP 断开而自动注销。 默认 `mcp` / `mcp --shared` 兼容原调用（27 项）；支持条件参数的客户端可追加 `--compact`（18 项）。
+
+## 关于项目
+
+纯AI工程，含人量0%。
 
 ## 参与项目
 
