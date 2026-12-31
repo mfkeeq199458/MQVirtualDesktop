@@ -1,4 +1,4 @@
-"""GitHub Actions 的版本检查、校验和与发布。手动和定时事件只允许操作 nightly。"""
+"""GitHub Actions 的版本检查、校验和与发布。"""
 import hashlib
 import json
 import os
@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
 from xml.etree import ElementTree
 
 env = os.environ
@@ -15,8 +14,6 @@ sha = env["GITHUB_SHA"]
 ref = env["GITHUB_REF"]
 event = env["GITHUB_EVENT_NAME"]
 base = ElementTree.parse("src/Directory.Build.props").findtext("PropertyGroup/Version")
-stable = event == "push"
-tag = base if stable else "nightly"
 url = f"https://github.com/{repo}"
 assets = Path("dist/assets")
 
@@ -50,29 +47,18 @@ def latest_stable():
 def validate():
     check(re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", base), "Invalid version")
     check(run("git", "rev-parse", "HEAD") == sha, "Unexpected checkout")
-    if stable:
-        check(ref == "refs/tags/" + base, "Expected a matching version tag")
-        check(api("git/ref/tags/" + base)["object"]["sha"] == run("git", "rev-parse", ref), "Tag moved")
-        run("git", "merge-base", "--is-ancestor", sha, "origin/main")
-        latest = latest_stable()
-        if latest:
-            check(tuple(map(int, base.split("."))) > tuple(map(int, latest.split("."))), "Not a new version")
-    else:
-        check(event in ("schedule", "workflow_dispatch") and ref == "refs/heads/main", "Only main can run nightly")
-        check(api("git/ref/heads/main")["object"]["sha"] == sha, "main changed; run again on the latest commit")
+    check(event == "push", "Expected a tag push")
+    check(ref == "refs/tags/" + base, "Expected a matching version tag")
+    check(api("git/ref/tags/" + base)["object"]["sha"] == run("git", "rev-parse", ref), "Tag moved")
+    run("git", "merge-base", "--is-ancestor", sha, "origin/main")
+    latest = latest_stable()
+    if latest:
+        check(tuple(map(int, base.split("."))) > tuple(map(int, latest.split("."))), "Not a new version")
 
 
 def plan():
     validate()
     version = base
-    if not stable:
-        if event == "schedule" and run("git", "tag", "--points-at", sha, "--list", "nightly"):
-            release = api("releases/tags/nightly")
-            if release["prerelease"] and len(release["assets"]) == 3 and f"<!-- build:{sha} -->" in release["body"]:
-                print("No changes since the last verified nightly.")
-                return
-        date = datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d")
-        version += f"-nightly.{date}.{env['GITHUB_RUN_NUMBER']}.{env['GITHUB_RUN_ATTEMPT']}"
     print(version)
     with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"version={version}", file=output)
@@ -86,12 +72,10 @@ def version_notes(version):
     return matches[0]
 
 
-def notes(version, previous):
-    last = previous or latest_stable()
+def notes(version):
+    last = latest_stable()
     compare = f"[完整对比 / Compare]({url}/compare/{last}...{sha}) · " if last else ""
-    suffix = "正式版 / Stable" if stable else "每夜预览版 / Nightly preview"
-    summary = version_notes(version) if stable else "预览版功能可能继续调整。 / Preview features may change."
-    return f"""**{suffix} · {version}**
+    return f"""**正式版 / Stable · {version}**
 
 Windows x64 · .NET 10 Desktop Runtime 已内置 / included
 
@@ -100,7 +84,7 @@ Windows x64 · .NET 10 Desktop Runtime 已内置 / included
 - 需要 Windows 子会话和本机 RDP ActiveX / Requires Windows child sessions and local RDP ActiveX.
 - [中文说明]({url}/blob/{sha}/使用说明.md) · [English guide]({url}/blob/{sha}/UserGuide.md) · [MIT + NO CLAUDE]({url}/blob/{sha}/LICENSE)
 
-{summary}
+{version_notes(version)}
 
 [历次版本更新 / Release notes]({url}/blob/{sha}/CHANGELOG.md) · {compare}[构建 / Build]({url}/actions/runs/{env['GITHUB_RUN_ID']})
 
@@ -111,64 +95,38 @@ Windows x64 · .NET 10 Desktop Runtime 已内置 / included
 def publish():
     validate()
     version = env["BUILD_VERSION"]
-    if stable:
-        check(version == base, "Incorrect release version")
-    else:
-        # 仅重试发布作业时，产物版本来自同一个 run 内已成功的构建尝试。
-        expected = re.escape(base) + r"-nightly\.\d{8}\." + env["GITHUB_RUN_NUMBER"] + r"\.\d+"
-        check(re.fullmatch(expected, version), "Incorrect nightly version")
+    check(version == base, "Incorrect release version")
     files = [assets / f"MQVirtualDesktop-{version}-{kind}.zip" for kind in ("source", "win-x64")]
     manifest = assets / "SHA256SUMS.txt"
     check(set(assets.iterdir()) == set(files + [manifest]), "Unexpected files")
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     check(manifest.read_text().splitlines() == [f"{h.upper()}  {n}" for n, h in hashes.items()], "Bad checksums")
-    if not stable:
-        manifest = manifest.rename(assets / f"SHA256SUMS-{version}.txt")
     files.append(manifest)
     hashes[manifest.name] = hashlib.sha256(manifest.read_bytes()).hexdigest()
 
-    old = None
-    previous = None
-    if not stable and run("git", "tag", "--list", "nightly"):
-        old = api("releases/tags/nightly")
-        previous = run("git", "rev-parse", "refs/tags/nightly")
-        check(old["prerelease"] and old["tag_name"] == "nightly" and not old["immutable"]
-              and f"<!-- build:{previous} -->" in old["body"], "Not a managed nightly")
-    body = notes(version, previous)
+    body = notes(version)
     title = f"MQ Virtual Desktop {version}"
-    if old:
-        rid = old["id"]
-        run("gh", "release", "upload", tag, *map(str, files))
-    else:
-        draft = api("releases", "POST", tag_name=tag, name=title, body=body, draft=True,
-                    target_commitish=sha, prerelease=not stable)
-        rid = draft["id"]
-        for path in files:
-            run("gh", "api", draft["upload_url"].split("{")[0] + "?name=" + path.name,
-                "-H", "Content-Type: application/octet-stream", "--input", str(path))
+    draft = api("releases", "POST", tag_name=version, name=title, body=body, draft=True,
+                target_commitish=sha, prerelease=False)
+    rid = draft["id"]
+    for path in files:
+        run("gh", "api", draft["upload_url"].split("{")[0] + "?name=" + path.name,
+            "-H", "Content-Type: application/octet-stream", "--input", str(path))
     release = api(f"releases/{rid}")
-    check(release["tag_name"] == tag and release["prerelease"] == (not stable), "Release changed")
+    check(release["tag_name"] == version and not release["prerelease"], "Release changed")
     remote = {a["name"]: a for a in release["assets"]}
     for name, digest in hashes.items():
         check(remote[name]["state"] == "uploaded" and remote[name]["digest"] == "sha256:" + digest, name)
     validate()
-    if old and previous != sha:
-        api("git/refs/tags/nightly", "PATCH", sha=sha, force=True)
     try:
         result = api(f"releases/{rid}", "PATCH", name=title, body=body, draft=False,
-                     prerelease=not stable, make_latest="true" if stable else "false")
+                     prerelease=False, make_latest="true")
     except Exception:
-        # 写入结果不明时先读回，避免重复发布或错误地移动标签。
+        # 写入结果不明时先读回，避免重复发布。
         result = api(f"releases/{rid}")
-        if old and result["body"] == old["body"] and previous != sha:
-            api("git/refs/tags/nightly", "PATCH", sha=previous, force=True)
         if result["draft"] or result["body"] != body:
             raise
     print(result["html_url"])
-    if old:
-        for asset in old["assets"]:
-            if re.fullmatch(r"(MQVirtualDesktop-|SHA256SUMS-)\d+\.\d+\.\d+-nightly\.\d{8}\.\d+\.\d+(-(source|win-x64)\.zip|\.txt)", asset["name"]):
-                api(f"releases/assets/{asset['id']}", "DELETE")
 
 
 if __name__ == "__main__":

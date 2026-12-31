@@ -1,8 +1,5 @@
-name: Nightly and releases
+name: Stable releases
 on:
-  schedule:
-    - cron: '17 19 * * *' # 北京时间次日 03:17
-  workflow_dispatch:
   push:
     tags: ['[0-9]+.[0-9]+.[0-9]+']
 
@@ -10,12 +7,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-${{ github.ref_type == 'tag' && github.ref_name || 'nightly' }}
+  group: publish-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   plan:
-    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.plan.outputs.version }}

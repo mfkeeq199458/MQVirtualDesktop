@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([ValidatePattern('^((rc|review)\.[0-9]+|nightly\.\d{8}\.\d+\.\d+)$')][string] $Label)
+param([ValidatePattern('^(rc|review)\.[0-9]+$')][string] $Label)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $version = ([xml](Get-Content -LiteralPath "$root/src/Directory.Build.props" -Raw)).Project.PropertyGroup.Version

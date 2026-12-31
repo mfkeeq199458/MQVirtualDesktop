@@ -29,9 +29,9 @@ git diff --cached --check
 ## 云端构建与发布 · GitHub Actions
 
 - 推送到 `main` 或提交 PR 会触发 Windows 编译、离线测试、安装与回退测试、便携包解压验证、双语检查及 CodeQL。PR 另做依赖变更检查。GitHub 托管环境不执行真实登录、远控或模型调用。
-- 手动运行 **Windows CI** 可获取保留 7 天的打包产物。**Nightly and releases** 在北京时间每天 03:17 检查 `main`，无变化时跳过。在 `main` 手动运行会强制构建并更新 `nightly` 预发布。
+- 手动运行 **Windows CI** 可获取保留 7 天的打包产物。
 - 正式发布前，先在 `main` 更新 `src/Directory.Build.props` 和中英文 README 的版本号。仅推送与源码版本一致且高于最新正式版的数字标签（格式为 `X.Y.Z`），发布流程会校验附件后创建新正式版。不要移动已有正式标签。
 
 Pushes to `main` and PRs run Windows builds, offline tests, install and rollback tests, portable archive checks, translation checks and CodeQL. PRs also get dependency review. Hosted checks do not sign in to a real child session, test remote control or call models.
 
-Run **Windows CI** manually for a seven-day artifact. **Nightly and releases** checks for changes at 19:17 UTC daily. Dispatching it on `main` forces a build and updates the `nightly` prerelease. For a stable release, update the version in `src/Directory.Build.props` and both READMEs on `main`, then push a matching numeric `X.Y.Z` tag newer than the latest stable version. Keep existing stable tags intact.
+Run **Windows CI** manually for a seven-day artifact. For a stable release, update the version in `src/Directory.Build.props` and both READMEs on `main`, then push a matching numeric `X.Y.Z` tag newer than the latest stable version. Keep existing stable tags intact.

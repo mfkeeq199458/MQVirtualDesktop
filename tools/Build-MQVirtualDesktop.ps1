@@ -5,7 +5,7 @@ if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchite
     throw '请在 Windows x64 PowerShell 上构建'
 }
 if (!$Version) { $Version = ([xml](Get-Content -LiteralPath "$PSScriptRoot/../src/Directory.Build.props" -Raw)).Project.PropertyGroup.Version }
-if ($Version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+|\-nightly\.\d{8}\.\d+\.\d+)?$') { throw '版本号无效' }
+if ($Version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$') { throw '版本号无效' }
 $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {

@@ -4,7 +4,6 @@
 [![Tests](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml)
 [![CodeQL](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/security.yml)
 [![Release](https://img.shields.io/github/v/release/mfkeeq199458/MQVirtualDesktop)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)
-[![Nightly](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/tag/nightly)
 [![Downloads](https://img.shields.io/github/downloads/mfkeeq199458/MQVirtualDesktop/total)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
@@ -29,7 +28,7 @@
 
 ## 首次安装和手动使用
 
-下载[最新正式版](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)中的 `win-x64.zip` 程序包，完整解压后双击 `MQVirtualDesktop.Host.exe`。便携包已内置 .NET 10 桌面运行时。[Nightly 预览版](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/tag/nightly)每天北京时间 03:17 检查更新，有新提交才自动构建。下载后可用 `Get-FileHash -Algorithm SHA256 .\文件名.zip` 与同一版本的校验清单比对。
+下载[最新正式版](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)中的 `win-x64.zip` 程序包，完整解压后双击 `MQVirtualDesktop.Host.exe`。便携包已内置 .NET 10 桌面运行时。下载后可用 `Get-FileHash -Algorithm SHA256 .\文件名.zip` 与同一版本的校验清单比对。
 
 1. 准备 Windows x64 桌面环境，确认 Windows 子会话已启用、本机 RDP ActiveX 可用。从源码编译需要 .NET 10 SDK，运行本地编译产物需要 .NET 10 Desktop Runtime。
 2. 双击根目录的 [一键编译.cmd](一键编译.cmd)。程序、注销脚本、中英文使用说明、配图、版本更新和许可证都会放到 `build\MQVirtualDesktop`。请保留整个目录，方便离线查看说明。编译不会安装程序或自动登录。已有可运行目录时可跳过这一步。

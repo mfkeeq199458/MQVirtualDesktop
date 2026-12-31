@@ -6,12 +6,7 @@ $root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $root
 $base = ([xml](Get-Content src/Directory.Build.props -Raw)).Project.PropertyGroup.Version
 if (!$Version) { $Version = $base }
-$label = ''
-if ($Version -cne $base) {
-    if (!$Version.StartsWith("$base-nightly.")) { throw '发布版本与源码不一致' }
-    $label = $Version.Substring($base.Length + 1)
-    if ($label -cnotmatch '^nightly\.\d{8}\.\d+\.\d+$') { throw '预发布版本无效' }
-}
+if ($Version -cne $base) { throw '发布版本与源码不一致' }
 if (Test-Path dist) { throw '需要干净的打包工作区，已有 dist 目录' }
 & ./tests/scripts/Test-MQVirtualDesktopLanguages.ps1 -StaticOnly
 & ./tools/Build-MQVirtualDesktop.ps1 -Version $Version
@@ -27,8 +22,7 @@ $audit = ($report -join ' ') | ConvertFrom-Json
 if (!$audit.projects -or ($report -match '"vulnerabilities"\s*:')) { throw "NuGet audit failed: $report" }
 Write-Output "NuGet audit OK ($($audit.projects.Count) projects)"
 
-if ($label) { & ./tools/Export-MQVirtualDesktop.ps1 -Label $label }
-else { & ./tools/Export-MQVirtualDesktop.ps1 }
+& ./tools/Export-MQVirtualDesktop.ps1
 $source = "$prefix-source.zip"
 $archive = [IO.Compression.ZipFile]::OpenRead("$root/dist/$source")
 try {

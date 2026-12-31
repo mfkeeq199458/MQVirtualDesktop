@@ -4,7 +4,6 @@
 [![Tests](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/static.yml)
 [![CodeQL](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/security.yml)
 [![Release](https://img.shields.io/github/v/release/mfkeeq199458/MQVirtualDesktop)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)
-[![Nightly](https://github.com/mfkeeq199458/MQVirtualDesktop/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/tag/nightly)
 [![Downloads](https://img.shields.io/github/downloads/mfkeeq199458/MQVirtualDesktop/total)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
@@ -29,7 +28,7 @@ Once MCP is connected, describe the task and the expected result. For example, �
 
 ## Initial setup and manual use
 
-Download the ZIP ending in `-win-x64.zip` from the [latest stable release](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest). Extract the entire archive and open `MQVirtualDesktop.Host.exe`. The portable build includes the .NET 10 Desktop Runtime. [Nightly previews](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/tag/nightly) check for new commits at 03:17 Beijing time (19:17 UTC) and skip unchanged builds. Compare `Get-FileHash -Algorithm SHA256 .\filename.zip` with the matching checksum manifest.
+Download the ZIP ending in `-win-x64.zip` from the [latest stable release](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest). Extract the entire archive and open `MQVirtualDesktop.Host.exe`. The portable build includes the .NET 10 Desktop Runtime. Compare `Get-FileHash -Algorithm SHA256 .\filename.zip` with the matching checksum manifest.
 
 1. Use Windows x64 with child sessions enabled and the local RDP ActiveX control. Locally compiled builds require the .NET 10 Desktop Runtime.
 2. If building from source, install the .NET 10 SDK and double-click [一键编译.cmd](一键编译.cmd). Keep the entire `build\MQVirtualDesktop` folder together. It includes the programs, sign-out script, both guides, offline images, release notes and license. Skip this step if you already have a complete program folder.
