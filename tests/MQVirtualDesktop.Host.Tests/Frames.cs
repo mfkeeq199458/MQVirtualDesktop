@@ -14,6 +14,46 @@ static class Frames
 
     public static void Run()
     {
+        var gate = new Router.PreviewGate();
+        if (!gate.TryEnter() || !gate.TryEnter()) throw new TestFailureException("共享帧未登记");
+        var priority = Task.Run(() => gate.Prioritize(() => !gate.Active && !gate.TryEnter()));
+        if (!SpinWait.SpinUntil(() =>
+        {
+            if (!gate.TryEnter()) return true;
+            gate.Leave();
+            return false;
+        }, 2000)) throw new TestFailureException("管理操作未阻止新预览");
+        gate.Leave();
+        if (!gate.Active || priority.IsCompleted) throw new TestFailureException("共享预览尚未退出");
+        gate.Leave();
+        if (!priority.Wait(3000) || !priority.Result || !gate.TryEnter()) throw new TestFailureException("管理操作等待失败");
+        try { gate.Prioritize(() => true, 0); throw new TestFailureException("未等待预览"); }
+        catch (TimeoutException) { }
+        gate.Leave();
+        if (!gate.TryEnter()) throw new TestFailureException("超时后没有恢复预览");
+        gate.Leave();
+
+        using (var taskReader = new ReadWorker())
+        using (var preview = new ReadWorker(previewOnly: true))
+        {
+            var target = new WindowTarget(0, 0, 0, Rectangle.Empty, "preview", Guid.Empty, []);
+            int pid = (int)taskReader.Read(target, new(), () => { })["pid"]!;
+            for (int i = 0; i <= 200; i++)
+                if ((int)preview.Read(target, new() { ["_safety"] = true }, () => { })["pid"]! == pid)
+                    throw new TestFailureException("预览和任务共用了读取进程");
+            if (preview.Starts != 1) throw new TestFailureException("预览读取进程频繁重启");
+            preview.Reset();
+            if ((int)taskReader.Read(target, new(), () => { })["pid"]! != pid)
+                throw new TestFailureException("重置预览影响了任务读取进程");
+        }
+
+        var rate = new PreviewRate();
+        if (!rate.Accept("retry") || !rate.Accept("retry") || !rate.Accept("retry") || rate.Accept("retry") ||
+            !rate.Accept("unchanged") || !rate.Accept("retry")) throw new TestFailureException("暂时失败保留帧次数错误");
+        for (int i = 0; i < 12; i++) rate.Next(false);
+        if (rate.Next(false).TotalMilliseconds != 500 || rate.Next(true).TotalMilliseconds != 67 ||
+            new PreviewRate(33).Next(true, 100).TotalMilliseconds != 10)
+            throw new TestFailureException("静止降频或活动恢复异常");
         using (var pixel = new Bitmap(1, 1))
         using (var png = new MemoryStream())
         {
@@ -52,7 +92,7 @@ static class Frames
         task["version"] = 5;
         if (Ready() != 5) throw new TestFailureException("调整后未取得新版本");
         task["version"] = 4;
-        foreach (var (field, value) in new (string, JsonNode)[] { ("manual", true), ("private", true), ("version", 5), ("key", "next") })
+        foreach (var (field, value) in new (string, JsonNode)[] { ("manual", true), ("private", true), ("cleanupPending", true), ("cleanupError", "failed"), ("version", 5), ("key", "next") })
         {
             var previous = task[field]?.DeepClone();
             task[field] = value;

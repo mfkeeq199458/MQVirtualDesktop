@@ -8,6 +8,26 @@ using Brushes = System.Windows.Media.Brushes;
 
 namespace MQVirtualDesktop;
 
+// 每个窗口只保留一个在途请求。连续静止后降低采样率，指针移动也恢复快速刷新。
+sealed class PreviewRate(int activeMs = 67)
+{
+    public const int MaxRetries = 3;
+    int still, failures;
+    public bool Accept(string kind)
+    {
+        if (kind == "retry") return ++failures <= MaxRetries;
+        if (kind != "busy") failures = 0;
+        return true;
+    }
+    public void Reset() => still = failures = 0;
+    public TimeSpan Next(bool changed, long elapsedMs = 0)
+    {
+        still = changed ? 0 : Math.Min(12, still + 1);
+        int period = still < 6 ? activeMs : still < 12 ? 200 : 500;
+        return TimeSpan.FromMilliseconds(Math.Max(10, period - elapsedMs));
+    }
+}
+
 /// <summary>一张不可变的已还原底图。指针只在显示层叠加，不会污染下一次增量合成。</summary>
 sealed record PreviewImage(string Key, string Format, int Connection, int Version, string Id, long Number, long Captured,
     BitmapSource Pixels, Point? Cursor, string? Observation)
@@ -92,7 +112,8 @@ sealed record PreviewImage(string Key, string Format, int Connection, int Versio
             (string?)status["launchId"] != launch || (int?)status["connection"] != connection ||
             status["tasks"] is not JsonArray tasks) return null;
         var row = tasks.SingleOrDefault(t => (string?)t?["key"] == key);
-        return (bool?)row?["private"] == false && (bool?)row["manual"] == false ? (int?)row["version"] : null;
+        return (bool?)row?["private"] == false && (bool?)row["manual"] == false &&
+            (bool?)row["cleanupPending"] != true && row["cleanupError"] == null ? (int?)row["version"] : null;
     }
 
     public static (PreviewImage? Frame, string Kind) Read(AgentClient client, string key, string format,
@@ -104,7 +125,7 @@ sealed record PreviewImage(string Key, string Format, int Connection, int Versio
                 ["since"] = previous?.Id, ["activate"] = activate }, responseTimeoutMs: activate || format == "control" ? 30000 : 9000);
             if ((bool?)data["ok"] != true) throw new IOException((string?)data["error"]);
             string kind = (string)data["kind"]!;
-            if (kind is "busy" or "inactive") return (null, kind);
+            if (kind is "busy" or "inactive" or "retry") return (null, kind);
             if ((string?)data["key"] != key || (string?)data["format"] != format) throw new IOException(L.Get("AgentInvalid"));
             try { return (Restore(data, previous), kind); }
             catch (InvalidDataException) when (attempt == 0 && previous != null)

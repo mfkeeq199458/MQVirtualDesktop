@@ -66,25 +66,34 @@ try {
     '@start "" "%~dp0MQVirtualDesktop.Host.exe" emergency-signout' | Set-Content -LiteralPath (Join-Path $out '注销桌面.cmd') -Encoding ascii
     Copy-Item -LiteralPath 'tools/Setup-MQVirtualDesktop.ps1' -Destination $out
     Copy-Item -LiteralPath 'LICENSE' -Destination $out
-    Copy-Item -LiteralPath 'docs/使用说明.md' -Destination (Join-Path $out 'MQVirtualDesktop使用说明.md')
-    Copy-Item -LiteralPath 'docs/Guide.md' -Destination (Join-Path $out 'MQVirtualDesktop-Guide.md')
+    Copy-Item -LiteralPath 'CHANGELOG.md' -Destination "$out/版本更新.md"
+    Copy-Item -LiteralPath '使用说明.md','UserGuide.md' -Destination $out
+    $pictures = 'fullscreen-zh.jpg','zoom-zh.jpg','pan-zh.jpg','multiwindow-zh.jpg'
+    New-Item -ItemType Directory -Path "$out/images" | Out-Null
+    foreach ($picture in $pictures) { Copy-Item -LiteralPath "images/$picture" -Destination "$out/images" }
     # 限定发布内容，防止把开发配置、测试工具或临时文件一并交付。
     $expected = @(
         'MQVirtualDesktop.exe', 'MQVirtualDesktop.dll', 'MQVirtualDesktop.deps.json', 'MQVirtualDesktop.runtimeconfig.json',
         'MQVirtualDesktop.Host.exe', 'MQVirtualDesktop.Host.dll', 'MQVirtualDesktop.Host.deps.json', 'MQVirtualDesktop.Host.runtimeconfig.json',
         '注销桌面.cmd', 'MQVirtualDesktop-skill.zip', 'Setup-MQVirtualDesktop.ps1',
-        'MQVirtualDesktop使用说明.md', 'MQVirtualDesktop-Guide.md', 'LICENSE'
+        '使用说明.md', 'UserGuide.md', '版本更新.md', 'LICENSE'
     )
-    $files = @(Get-ChildItem -LiteralPath $out -Force)
-    if (($files | Where-Object { $_.PSIsContainer -or $_.LinkType }) -or
-        (Compare-Object $expected $files.Name -CaseSensitive)) { throw '发布目录含非预期文件或缺少必要文件' }
-    $files | Sort-Object Name | ForEach-Object {
-        "$((Get-FileHash -LiteralPath $_.FullName).Hash)  $($_.Name)"
+    $expected += $pictures | ForEach-Object { "images/$_" }
+    function Get-MQPackagePaths([string] $Folder) {
+        foreach ($item in Get-ChildItem -LiteralPath $Folder -Force -Recurse) {
+            $relative = [IO.Path]::GetRelativePath($Folder, $item.FullName).Replace('\','/')
+            if ($item.LinkType -or ($item.PSIsContainer -and $relative -cne 'images')) { throw "发布目录含非预期路径 $relative" }
+            if (!$item.PSIsContainer) { $relative }
+        }
+    }
+    if (Compare-Object $expected @(Get-MQPackagePaths $out) -CaseSensitive) { throw '发布目录含非预期文件或缺少必要文件' }
+    $expected | Sort-Object | ForEach-Object {
+        "$((Get-FileHash -LiteralPath (Join-Path $out $_)).Hash)  $_"
     } | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding utf8
     Compress-Archive -LiteralPath $out -DestinationPath $zip
     Expand-Archive -LiteralPath $zip -DestinationPath $check
     $copy = Join-Path $check $name
-    if (Compare-Object ($expected + 'SHA256SUMS.txt') (Get-ChildItem -LiteralPath $copy -Force -Recurse).Name -CaseSensitive) {
+    if (Compare-Object ($expected + 'SHA256SUMS.txt') @(Get-MQPackagePaths $copy) -CaseSensitive) {
         throw '解压文件与发布目录不一致'
     }
     if ((Get-FileHash -LiteralPath (Join-Path $out 'SHA256SUMS.txt')).Hash -ne

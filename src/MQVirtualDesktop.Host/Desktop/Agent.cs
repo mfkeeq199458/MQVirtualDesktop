@@ -67,8 +67,7 @@ static class Agent
 
         while (true)
         {
-            var pipe = new NamedPipeServerStream(Common.AgentPipe, PipeDirection.InOut,
-                NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
+            var pipe = AccountPipe.Create(Common.AgentPipe, NamedPipeServerStream.MaxAllowedServerInstances);
             // 探针可能在服务端接受连接前断开。
             try { pipe.WaitForConnection(); }
             catch (IOException) { pipe.Dispose(); continue; }

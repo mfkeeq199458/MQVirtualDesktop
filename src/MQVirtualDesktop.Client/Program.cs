@@ -14,9 +14,9 @@ static class Program
             switch (args.FirstOrDefault())
             {
                 case "verify-stdio": Mcp.Run(testing: true); return 0;
-                case "verify-codex": Mcp.Run(testing: true, codex: true); return 0;
-                case "mcp" when args is ["mcp"] or ["mcp", "--codex" or "--dedicated" or "--shared"]:
-                    Mcp.Run(codex: args is [_, "--codex"], shared: args is [_, "--shared"]);
+                case "verify-codex": Mcp.Run(testing: true, verifyCodex: true); return 0;
+                case "mcp" when args is ["mcp"] or ["mcp", "--shared"]:
+                    Mcp.Run(shared: args is [_, "--shared"]);
                     return 0;
                 case "doctor" when args.Length == 1:
                     Console.WriteLine(Doctor.Check().Summary());
@@ -63,6 +63,8 @@ static class Program
                 case "verify-wps" when args is [_, "writer" or "sheet"]: return Wps(args[1] == "sheet");
                 case "verify-explorer" when args.Length == 1: return Series("--dual", Explorer);
                 case "verify-browser" when args.Length == 1: return Series("--dual", Browser);
+                case "verify-force-end" when args.Length == 1: return Series("--dual", ForceEnd);
+                case "verify-force-end" when args is [_, "--adaptive"]: return Series("--test-adaptive", ForceEnd);
                 case "verify-launch" when args.Length == 1: return Series("--dual", Launch);
                 case "verify-stress" when args.Length == 1: return Series("--quad", Stress);
                 case "verify-input" when args is [_, "--repeat"]: return ClipboardCycles();

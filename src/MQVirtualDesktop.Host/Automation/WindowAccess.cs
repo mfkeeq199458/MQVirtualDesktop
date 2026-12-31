@@ -48,10 +48,29 @@ static class WindowAccess
         }
         var target = new WindowTarget(h, pid, process.StartTime.ToUniversalTime().Ticks,
             layer.Tile, layer.Key, Containment.Instance(h), owners.ToArray());
+        // 控制台 HWND 报告命令进程，而 UIA 来自其父进程。只绑定同一作业内的系统宿主。
+        if (ClassOf(h) == "ConsoleWindowClass")
+        {
+            var info = new nint[6];
+            if (NtQueryInformationProcess(process.Handle, 0, info, nint.Size * info.Length, out _) == 0 &&
+                info[5] > 0 && info[5] <= int.MaxValue)
+            {
+                using var parent = Process.GetProcessById((int)info[5]);
+                if (IsProcessInJob(parent.Handle, layer.Job, out bool member) && member &&
+                    parent.SessionId == CurrentSession && parent.StartTime <= process.StartTime &&
+                    string.Equals(parent.MainModule?.FileName, Path.Combine(Environment.SystemDirectory, "conhost.exe"),
+                        StringComparison.OrdinalIgnoreCase))
+                    target = target with { ConsoleHost = new(parent.Id, parent.StartTime.ToUniversalTime().Ticks) };
+            }
+        }
         var item = Describe(target, inAgent: true);
         item["process"] = process.ProcessName;
         return (target, item);
     }
+
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryInformationProcess(nint process, int kind, [Out] nint[] info, int size, out int returned);
+    [DllImport("kernel32.dll")] static extern bool IsProcessInJob(nint process, nint job, out bool member);
 
     public static nint Verify(WindowTarget target, bool inAgent = false)
     {
@@ -61,6 +80,13 @@ static class WindowAccess
         using var p = Process.GetProcessById(pid);
         if (SessionOf(pid) != CurrentSession || p.StartTime.ToUniversalTime().Ticks != target.Started)
             throw new InvalidOperationException(L.Get("WindowChanged"));
+        if (target.ProviderPid != pid)
+        {
+            using var provider = Process.GetProcessById(target.ProviderPid);
+            if (ClassOf(h) != "ConsoleWindowClass" || provider.SessionId != CurrentSession ||
+                provider.StartTime.ToUniversalTime().Ticks != target.ProviderStarted || provider.HasExited)
+                throw new InvalidOperationException(L.Get("WindowChanged"));
+        }
         var current = h;
         foreach (var owner in target.Owners)
         {

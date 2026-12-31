@@ -24,6 +24,51 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
         }
     }
 
+    // 只在准入和退出时持锁。等待读图结束期间，其他任务和隐私撤销仍可执行。
+    internal sealed class PreviewGate
+    {
+        readonly Lock sync = new();
+        int readers, waiting;
+        TaskCompletionSource? idle;
+        public bool Active { get { lock (sync) return readers != 0; } }
+
+        public bool TryEnter()
+        {
+            lock (sync)
+            {
+                if (waiting != 0) return false;
+                readers++;
+                return true;
+            }
+        }
+
+        public void Leave()
+        {
+            lock (sync)
+            {
+                if (--readers != 0) return;
+                idle?.TrySetResult();
+                idle = null;
+            }
+        }
+
+        public T Prioritize<T>(Func<T> command, int timeout = 3500)
+        {
+            Task? pending;
+            lock (sync)
+            {
+                waiting++;
+                pending = readers == 0 ? null : (idle ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+            }
+            try
+            {
+                if (pending != null && !pending.Wait(timeout)) throw new TimeoutException(L.Get("Busy"));
+                return command();
+            }
+            finally { lock (sync) waiting--; }
+        }
+    }
+
     sealed class Seat
     {
         public readonly Layer Area = Layers.Allocate();
@@ -38,7 +83,12 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
         public volatile bool Paused;
         public volatile int Version;
         public volatile bool Detached;
-        public bool Busy, Preview;
+        public bool Busy, AllowPassivePreview;
+        public readonly PreviewGate Previews = new();
+        public bool Preview => Previews.Active;
+        public Task<string?>? Ending;
+        public bool Cleaning => Ending is { IsCompleted: false };
+        public string? CleanupError => Ending is { IsCompletedSuccessfully: true } ? Ending.Result : null;
         public SharedPreview? Sharing;
         public Recovery Required;
         public string? RecoveryReason;
@@ -64,7 +114,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
             Version++;
             RecoveryReason = reason;
             Required = Recovery.List;
-            Area.Reader.Reset();
+            Area.ResetReaders();
             Area.Frames.Clear();
             Area.Observations.Clear();
             if (!Busy || reason != null) Inspector.Clear();
@@ -112,7 +162,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
     {
         lock (Gate)
         {
-            if (Seats.Values.Any(s => s.Busy || s.Preview || s.Operator != null || !s.Paused)) return null;
+            if (Seats.Values.Any(s => s.Cleaning || s.Busy || s.Preview || s.Operator != null || !s.Paused)) return null;
             var jobs = Layers.List();
             if (jobs.Count != Seats.Count || jobs.Any(k => !Seats.ContainsKey((string)k!))) return null;
             return string.Join(",", Seats.Keys.Order(StringComparer.Ordinal));
@@ -173,6 +223,16 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
         if (op == "ping") return Status(admin);
         SessionLink.Require(requestGeneration);
         if (SessionLink.CleanupOnly && op is not ("logoff" or "review_signout")) throw new InvalidOperationException(L.Get("OnlySignOut"));
+        if (op == "force_end_task" && (admin || Common.Testing && (bool?)q["test"] == true && q["owner"] == null && q["key"] != null))
+            return ManageTermination((string)q["key"]!, null, (int?)q["version"]);
+        if (!admin && op is "list_tasks" or "force_end_task")
+        {
+            q.Remove("agent");
+            if (ToolCatalog.Validate(op, q, routed: true) is string error) throw new ArgumentException(error);
+            if (Common.Testing != ((bool?)q["test"] == true) || (string?)q["owner"] is not { Length: > 0 } caller)
+                throw new InvalidOperationException(L.Get("ModeMismatch"));
+            return ManageTermination((string?)q["taskId"], caller);
+        }
         if (op == "allowed_app")
         {
             if (!admin) throw new InvalidOperationException(L.Get("AgentInvalid"));
@@ -197,7 +257,22 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
             op is "logoff" or "review_signout" or "review_desktops" or "test_shutdown" or "layout" or "pause_all" or "pause" or "shield" or "resume" or "reject" or "preview" or "review_close" or "close" or "takeover" or "manual_input";
         if ((admin || testControl) && op == "manual_input") return ManualInput(q);
         if (admin || testControl)
+        {
+            if (op is "review_close" or "close" or "takeover" or "resume" or "reject")
+            {
+                Seat target;
+                lock (Gate) target = Seats[(string)q["key"]!];
+                return target.Previews.Prioritize(() =>
+                {
+                    if (!connected()) throw new IOException(L.Get("Disconnected"));
+                    return Manage(op, q);
+                });
+            }
             return Manage(op, q);
+        }
+        // 管理器可在此连接仍存活时终止其任务；下一次 launch 应能重新分配。
+        if (op is "launch" or "fixture")
+            lock (Gate) if (seat != null && !Seats.ContainsKey(seat.Key)) seat = null;
         // 同一 stdio 可承载多个对话。只选取已绑定本管道且属于本次请求的任务。
         if ((string?)q["owner"] is string owner && IsGeneric(owner))
         {
@@ -212,6 +287,8 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                 }
             }
         }
+        if (op == "release" && Common.Testing && seat != null)
+            return seat.Previews.Prioritize(() => Dispatch(op, q));
         if (!Common.State.Adaptive || op is not ("launch" or "fixture") || seat != null) return Dispatch(op, q);
         if (!LaunchGate.Wait(18000)) throw new TimeoutException(L.Get("ScaleBusy"));
         try { return Dispatch(op, q); }
@@ -239,7 +316,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                 bound.Channel = null;
                 bound.Detached = true;
                 bound.Version++;
-                bound.Area.Reader.Reset();
+                bound.Area.ResetReaders();
                 bound.Area.Frames.Clear();
                 bound.Area.Observations.Clear();
                 bound.Inspector.Clear();
@@ -267,6 +344,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                 ["cleanupOnly"] = SessionLink.CleanupOnly, ["available"] = SessionLink.Available, ["rotation"] = layout.Rotation, ["resizing"] = layout.Resizing,
                 ["workWidth"] = layout.Work.Width, ["workHeight"] = layout.Work.Height, ["dpi"] = layout.Dpi,
                 ["shutdown"] = SessionShutdown.State, ["activeKey"] = VirtualWorkspace.Active,
+                ["clipboardConflict"] = LayerClipboard.CleanupConflict,
                 ["pendingDesktops"] = VirtualWorkspace.PendingCount
             };
             if (Common.Testing)
@@ -281,6 +359,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                 var task = new JsonObject
                 {
                     ["agent"] = manager ? s.Agent : null,
+                    ["cleanupPending"] = s.Cleaning, ["cleanupError"] = s.CleanupError,
                     ["connectionOnly"] = s.Owner?.StartsWith("pipe:", StringComparison.Ordinal) == true,
                     ["key"] = s.Key, ["state"] = s.Detached ? L.Get("Detached") : s.Busy ? L.Get("Running") : s.Paused ? L.Get("Paused") : L.Get("Ready"),
                     ["request"] = manager && !s.Area.Shielded ? s.Help.Message : null, ["manual"] = s.Operator != null,
@@ -380,7 +459,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
         Seat target;
         int version;
         SharedPreview? group = null;
-        bool joined = false;
+        bool joined = false, passive = false;
         lock (Gate)
         {
             SessionLink.Require(requestGeneration);
@@ -392,6 +471,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                 return new();
             }
             target = Seats[(string)q["key"]!];
+            if (target.Ending != null) throw new InvalidOperationException(L.Get("TaskStopped"));
             version = target.Version;
             if ((op is "resume" or "reject" or "takeover" || q.ContainsKey("version")) && (int?)q["version"] != version ||
                 op == "preview" && controlled == target && version != controlVersion)
@@ -400,20 +480,21 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
             if (op == "pause") { target.Pause(revokeControl: true); return new() { ["version"] = target.Version }; }
             if (op == "preview" && q["format"] != null)
             {
-                if (target.Busy) return new() { ["kind"] = "busy" };
                 string? format = (string?)q["format"];
-                bool share = format is "thumb" or "detail" && (bool?)q["activate"] != true && controlled == null &&
+                passive = format is "thumb" or "detail" && (bool?)q["activate"] != true && controlled == null &&
                     target.Operator == null && !target.Area.Shielded;
+                // 公开只读帧由当前管道线程采集，不排入输入队列，也不切换桌面。
+                if (target.Busy && !(passive && target.AllowPassivePreview)) return new() { ["kind"] = "busy" };
                 if (target.Preview)
                 {
-                    if (!share || target.Sharing is not { } current || !current.Join(format, version, requestGeneration))
+                    if (!passive || target.Sharing is not { } current || !current.Join(format, version, requestGeneration))
                         return new() { ["kind"] = "busy" };
                     group = current;
                     joined = true;
                 }
-                else if (share) group = new(format!, version, requestGeneration);
+                else if (passive) group = new(format!, version, requestGeneration);
             }
-            if (target.Busy || target.Preview && !joined || target.Operator != null && (target.Operator != this || op != "preview"))
+            if (target.Busy && !passive || target.Preview && !joined || target.Operator != null && (target.Operator != this || op != "preview"))
                 throw new InvalidOperationException(L.Get("Busy"));
             if (op is "takeover" or "resume" or "reject") target.Help.Require((string?)q["requestId"]);
             switch (op)
@@ -434,7 +515,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                     return new() { ["version"] = controlVersion };
                 case "preview":
                     if (target.Area.Shielded && controlled != target) throw new InvalidOperationException(L.Get("Shielded"));
-                    target.Preview = true;
+                    if (!target.Previews.TryEnter()) return new() { ["kind"] = "busy" };
                     target.Sharing = group;
                     break;
                 case "resume" when target.Paused && !target.Detached:
@@ -486,6 +567,9 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                 if (Layers.Rotation && VirtualWorkspace.Active != layer.Key && controlled == null && (bool?)q["activate"] != true)
                     return new() { ["inactive"] = true, ["kind"] = "inactive" };
                 bool privateView = layer.Shielded && controlled == target;
+                int switches = VirtualWorkspace.Switches;
+                bool passiveRotation = passive && Layers.Rotation;
+                bool Switched() => passiveRotation && (VirtualWorkspace.Active != layer.Key || VirtualWorkspace.Switches != switches);
                 void CheckPreview()
                 {
                     SessionLink.Require(requestGeneration);
@@ -510,11 +594,37 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                     copy["captureMs"] = info.Milliseconds;
                     copy["shared"] = true;
                     CheckPreview();
+                    if (Switched()) return new() { ["kind"] = "inactive" };
                     return copy;
                 }
-                var frame = Layers.Visit(layer, CheckPreview, () => layer.Run(() => format != null ?
-                    ScreenCapture.Frame(layer, format, (string?)q["since"], privateView, CheckPreview) :
-                    fit ? ScreenCapture.Preview(layer) : ScreenCapture.Capture(layer, privateView: privateView, manual: controlled == target)), user: true);
+                void VerifyDesktop()
+                {
+                    if (Switched()) throw new WorkspaceChangedException("preview_switched");
+                    VirtualWorkspace.Require(layer);
+                }
+                JsonObject Capture() => format != null ?
+                    ScreenCapture.Frame(layer, format, (string?)q["since"], privateView, CheckPreview, passiveRotation ? VerifyDesktop : null) :
+                    fit ? ScreenCapture.Preview(layer) : ScreenCapture.Capture(layer, privateView: privateView, manual: controlled == target);
+                JsonObject frame;
+                try
+                {
+                    if (passiveRotation) VerifyDesktop();
+                    frame = passive ? Capture() : Layers.Visit(layer, CheckPreview, () => layer.Run(Capture), user: true);
+                }
+                catch (Exception ex) when ((ex is InvalidOperationException or IOException) && Switched())
+                {
+                    CheckPreview();
+                    return new() { ["kind"] = "inactive" };
+                }
+                catch (Exception ex) when (passive && (ex is TimeoutException or System.ComponentModel.Win32Exception ||
+                    ex is InvalidOperationException && (ex.Message == L.Get("CaptureFailed") || ex.Message == L.Get("WindowChanged"))))
+                {
+                    // 仅采集暂不可用时允许保留旧帧。连接、版本、隐私、桌面身份异常仍按原路径拒绝。
+                    CheckPreview();
+                    if (passiveRotation) VerifyDesktop();
+                    return new() { ["kind"] = "retry" };
+                }
+                if (Switched()) return new() { ["kind"] = "inactive" };
                 frame["key"] = target.Key;
                 frame["version"] = version;
                 CheckPreview();
@@ -544,13 +654,111 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
             lock (Gate)
             {
                 if (op != "preview") target.Busy = false;
-                else if (!joined)
+                else
                 {
-                    group?.Ready.TrySetResult(null);
-                    target.Sharing = null;
-                    target.Preview = false;
+                    if (!joined)
+                    {
+                        group?.Ready.TrySetResult(null);
+                        target.Sharing = null;
+                    }
+                    target.Previews.Leave();
                 }
             }
+        }
+    }
+
+    // 有稳定标识的任务仍归原对话。无标识任务只在旧管道已经断开时允许跨连接清理。
+    internal static bool CanEndTask(string caller, string? owner, bool detached, bool manual, bool shielded) =>
+        !manual && !shielded && (owner == caller || detached && owner?.StartsWith("pipe:", StringComparison.Ordinal) == true);
+
+    JsonObject ManageTermination(string? key, string? caller, int? approvedVersion = null)
+    {
+        bool Allowed(Seat s) => caller == null || CanEndTask(caller, s.Owner, s.Detached, s.Operator != null, s.Area.Shielded);
+        Task<string?> ending;
+        lock (Gate)
+        {
+            SessionLink.Require(requestGeneration);
+            if (key == null && caller != null)
+            {
+                var tasks = new JsonArray();
+                foreach (var s in Seats.Values.Where(s => s.Owner == caller || Allowed(s)))
+                    tasks.Add(new JsonObject
+                    {
+                        ["taskId"] = s.Key, ["own"] = s.Owner == caller, ["canEnd"] = Allowed(s), ["slot"] = s.Area.Slot + 1, ["app"] = s.LastApp,
+                        ["launchPids"] = new JsonArray(s.Processes.Select(pid => (JsonNode)pid).ToArray()),
+                        ["detached"] = s.Detached, ["busy"] = s.Busy, ["paused"] = s.Paused,
+                        ["cleanupPending"] = s.Cleaning, ["cleanupError"] = s.CleanupError
+                    });
+                return new() { ["tasks"] = tasks, ["clipboardConflict"] = LayerClipboard.CleanupConflict };
+            }
+            if (key == null || !Seats.TryGetValue(key, out var target) || !Allowed(target))
+                throw new InvalidOperationException(L.Get("Unavailable"));
+            if (caller == null && approvedVersion != target.Version)
+                throw new InvalidOperationException(L.Get("StaleApproval"));
+            if (target.Ending == null || target.CleanupError != null)
+            {
+                // 锁内仅撤销许可，不能持有任务表锁等待作业、剪贴板或输入锁。
+                target.Paused = true;
+                target.Version++;
+                // 与 Sending 同步撤销已通过 guard 的在途操作，再允许后台终止前景进程。
+                target.Area.Actions.Interrupt();
+                target.Help.End();
+                bool manual = target.Operator != null;
+                if (target.Operator is { } prior)
+                {
+                    prior.controlled = null;
+                    target.Operator = null;
+                }
+                target.Ending = Task.Run(() => FinishTermination(target, manual));
+            }
+            ending = target.Ending;
+        }
+        // 先终止进程；旧操作退出前不可释放其引用的线程、截图缓存和 Job 句柄。
+        if (Task.WhenAny(ending, Task.Delay(2000)).GetAwaiter().GetResult() == ending)
+        {
+            if (ending.GetAwaiter().GetResult() is string error) throw new InvalidOperationException(error);
+            return new() { ["taskId"] = key, ["cleanupPending"] = false, ["clipboardConflict"] = LayerClipboard.CleanupConflict, ["pendingDesktops"] = VirtualWorkspace.PendingCount };
+        }
+        return new() { ["taskId"] = key, ["cleanupPending"] = true };
+    }
+
+    static async Task<string?> FinishTermination(Seat target, bool manual)
+    {
+        try
+        {
+            if (manual) Layers.UnlockDesktop(target.Key);
+            Layers.TerminateNow(target.Area);
+            target.Area.ResetReaders();
+        }
+        catch (Exception ex)
+        {
+            lock (Gate) return Seats.ContainsKey(target.Key) ? ex.Message : null;
+        }
+        long deadline = Environment.TickCount64 + 45000;
+        while (true)
+        {
+            bool ready;
+            lock (Gate)
+            {
+                if (!Seats.ContainsKey(target.Key)) return null;
+                ready = !target.Busy && !target.Preview;
+            }
+            if (ready && !Layers.Resizing)
+            {
+                try
+                {
+                    // 再次终止作业，覆盖强制结束时尚在创建中的进程。排队时也检查期限。
+                    Close(target, () =>
+                    {
+                        if (Environment.TickCount64 >= deadline) throw new TimeoutException(L.Get("LayerTimeout"));
+                    });
+                    return null;
+                }
+                catch (InvalidOperationException ex) when (ex.Message == L.Get("ScaleBusy") || ex.Message == L.Get("TakeoverLocked")) { }
+                catch (Exception ex) { return ex.Message; }
+            }
+            if (Environment.TickCount64 >= deadline) return L.Get("LayerTimeout");
+            await Task.Delay(100);
         }
     }
 
@@ -581,7 +789,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                     if (Seats.Values.Any(s => s.Owner == owner || s.Owner == null) || !Layers.NeedsGrowth) return;
                     if (Seats.Values.Any(s => s.Operator != null)) throw new InvalidOperationException(L.Get("ControlBusy"));
                     draining = true;
-                    if (!Seats.Values.Any(s => s.Busy || s.Preview))
+                    if (!Seats.Values.Any(s => s.Busy || s.Preview || s.Cleaning))
                     {
                         resize = Layers.BeginAdaptive(false);
                         foreach (var s in Seats.Values)
@@ -618,8 +826,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
             else
             {
                 string exe = (string?)q["command"] ?? "";
-                LaunchTarget.Validate(exe, (string?)q["args"]);
-                if (!Common.Testing) q["command"] = AllowedApps.Registered(exe).Exe;
+                LaunchTarget.Validate(exe);
             }
         }
         var owner = (string?)q["owner"];
@@ -629,16 +836,18 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
         {
             SessionLink.Require(requestGeneration);
             if (draining || Layers.Resizing) throw new InvalidOperationException(L.Get("ScaleBusy"));
-            if (seat != null && seat.Owner != owner) throw new InvalidOperationException(L.Get("ThreadRequired"));
+            if (seat != null && seat.Owner != owner) throw new InvalidOperationException(L.Get("SessionRequired"));
             // 仅在旧管道结束后重绑。首次调用必须重新观察，保留用户显式暂停。
             if (seat == null && owner != null && Seats.Values.FirstOrDefault(s => s.Owner == owner) is Seat prior)
             {
-                if (!prior.Detached || prior.Busy) throw new InvalidOperationException(L.Get("AlreadyBound"));
+                if (prior.Ending != null || !prior.Detached || prior.Busy) throw new InvalidOperationException(L.Get("AlreadyBound"));
                 if (op != "list_windows") throw new InvalidOperationException(L.Get("ObserveFirst"));
                 seat = prior;
                 prior.Channel = this;
                 prior.Generation = requestGeneration;
                 prior.Detached = false;
+                // 重连后可继续自动操作，断线期间的确认须失效。暂停中的任务在恢复时换版，保留人工接管许可。
+                if (!prior.Paused) prior.Version++;
                 prior.Required = Recovery.List;
             }
             if (seat == null)
@@ -649,13 +858,14 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                 var created = new Seat
                 {
                     Owner = owner, Channel = this, Generation = requestGeneration,
-                    Agent = agent ?? (owner != null && !Common.Testing ? "Codex" : null)
+                    Agent = agent
                 };
                 initial = true;
                 Seats.Add(created.Key, created);
                 seat = created;
             }
             if (Common.Testing && op == "release" && !Seats.ContainsKey(seat.Key)) return new();
+            if (seat.Ending != null) throw new InvalidOperationException(L.Get("TaskStopped"));
             if (Seats.ContainsKey(seat.Key) && seat.Paused && op == "capabilities")
                 return new() { ["paused"] = true, ["private"] = seat.Area.Shielded,
                     ["requestState"] = seat.Help.State, ["requestId"] = seat.Help.ActiveId,
@@ -679,6 +889,10 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                 if (seat.Required == Recovery.Inspect && op is not ("inspect" or "wait" or "wait_window" or "screenshot" or "wait_stable"))
                     throw new InvalidOperationException(L.Get("InspectFirst"));
             }
+            // 追加启动会扩大强制结束的范围。在发放本次输入许可前使旧确认失效。
+            if (!initial && op is ("launch" or "fixture")) seat.Version++;
+            // 首次启动失败可能直接回收区域，释放期间也不能让新截图进入。
+            seat.AllowPassivePreview = !initial && op is not ("release" or "launch" or "fixture");
             seat.Busy = true;
         }
         var s = seat;
@@ -704,7 +918,10 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
         // 仅回收从未创建进程的新任务。启动后失联或观察超时都可能已有用户数据。
         catch when (initial && !s.Area.ProcessCreated)
         {
-            Close(s);
+            // 强制结束已接管回收时，仅撤销绑定；避免两个释放流程竞争同一 Job。
+            bool ending;
+            lock (Gate) ending = s.Ending != null;
+            if (!ending) Close(s);
             seat = null;
             throw;
         }
@@ -725,6 +942,7 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
         {
             lock (Gate)
             {
+                s.AllowPassivePreview = false;
                 s.Busy = false;
                 if (op is not ("release" or "capabilities"))
                     s.Record(op == "fixture" ? "launch" : op, started, answer);
@@ -868,11 +1086,8 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
             case "element": return Layers.Run(layer, guard, () => s.Inspector.Handle(layer, q, guard));
         }
         if (op is not ("clipboard_read" or "clipboard_write")) s.Inspector.References.InvalidateObservations();
-        var result = op is "launch" or "fixture"
-            ? Layers.Visit(layer, guard, () => DesktopCommands.Handle(layer, q, guard))
-            : DesktopCommands.Handle(layer, q, guard);
-        if (sampleHash != null) result["sampleHash"] = sampleHash;
-        if ((int?)result["pid"] is int pid)
+        // 窗口探测期间可能断线，进程一旦恢复执行就记录清理所需的身份。
+        void RecordLaunch(int pid)
         {
             lock (Gate)
             {
@@ -884,6 +1099,10 @@ sealed class Router(int parentSession, Func<bool> connected) : IDisposable
                 if (s.Required == Recovery.Launch) s.Required = Recovery.List;
             }
         }
+        var result = op is "launch" or "fixture"
+            ? Layers.Visit(layer, guard, () => DesktopCommands.Handle(layer, q, guard, launched: RecordLaunch))
+            : DesktopCommands.Handle(layer, q, guard);
+        if (sampleHash != null) result["sampleHash"] = sampleHash;
         return result;
     }
 }

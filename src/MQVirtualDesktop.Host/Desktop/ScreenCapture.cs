@@ -25,7 +25,7 @@ static class ScreenCapture
     [StructLayout(LayoutKind.Sequential)]
     struct ICONINFO { public bool fIcon; public int xHotspot; public int yHotspot; public IntPtr hbmMask; public IntPtr hbmColor; }
 
-    internal static JsonObject Frame(Layer layer, string format, string? since, bool privateView, Action guard)
+    internal static JsonObject Frame(Layer layer, string format, string? since, bool privateView, Action guard, Action? beforePublish = null)
     {
         long start = Environment.TickCount64;
         guard();
@@ -37,7 +37,7 @@ static class ScreenCapture
         byte[]? mask = null;
         Point? cursor = null;
         long captured = 0;
-        using var shot = TileBitmap(layer, region, out _, pointer: false, privateView: privateView, guard: guard, masked: visible =>
+        using var shot = TileBitmap(layer, region, out _, pointer: false, privateView: privateView, guard: guard, preview: true, masked: visible =>
         {
             captured = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (scene != null) scene = scene.WithMask(Included(visible, region));
@@ -47,6 +47,7 @@ static class ScreenCapture
                 cursor = new((p.X - region.Left) * size.Width / region.Width, (p.Y - region.Top) * size.Height / region.Height);
         });
         guard();
+        beforePublish?.Invoke();
         var geometry = new FrameCache.Geometry(layer.Key, SessionLink.Connection, Layers.LayoutVersion, Layers.Dpi, region, size, mask!);
         var result = layer.Frames.Publish(format, revision, geometry, shot, since, cursor, captured);
         guard();
@@ -154,7 +155,7 @@ static class ScreenCapture
     }
 
     internal static Bitmap TileBitmap(Layer layer, Rectangle tile, out Point at, bool pointer = true, bool privateView = false,
-        Action<Region>? masked = null, Action<Bitmap>? sample = null, Action? guard = null)
+        Action<Region>? masked = null, Action<Bitmap>? sample = null, Action? guard = null, bool preview = false)
     {
         if (tile.Width <= 0 || tile.Height <= 0 || !layer.Tile.Contains(tile)) throw new ArgumentException(L.Get("IncompleteRegion"));
         guard ??= () => { };
@@ -163,7 +164,7 @@ static class ScreenCapture
         void Redact()
         {
             if (privateView) return;
-            foreach (var region in SensitivePolicy.Check(layer, guard)) visible.Exclude(region);
+            foreach (var region in SensitivePolicy.Check(layer, guard, preview: preview)) visible.Exclude(region);
         }
         Redact();
         using var frame = new Bitmap(tile.Width, tile.Height, PixelFormat.Format24bppRgb);

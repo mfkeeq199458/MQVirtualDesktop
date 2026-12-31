@@ -61,7 +61,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
 
     AxHost.ConnectionPointCookie? _events;
     bool _loggedIn, _closing;
-    enum LoginMode { Windows, Manual, Saved }
+    internal enum LoginMode { Windows, Manual, Saved }
     (string user, string password)? pendingSave;
     readonly bool skipStartup;
     readonly StartupSelection? selection;
@@ -69,14 +69,17 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
     bool held;
     LoginMode _mode;
     bool loginComplete, badCredentials, markedBeforeLogin;
-    readonly bool allowFallback;
+    readonly LoginMode? fallback;
+
+    internal static LoginMode? FallbackMode(bool testing, bool mcpHost, string? mode) =>
+        testing ? null : mcpHost ? LoginMode.Manual : mode == "--fallback" ? LoginMode.Saved : null;
     int _attempt;
 
     readonly AgentStartup startup;
     readonly string? interrupt;
     readonly SessionLog.Watch? watch;
     public HostForm(int width, int height, string? mode, bool skipStartup, bool selectStartup, bool targeted = false,
-        string? interrupt = null)
+        string? interrupt = null, bool mcpHost = false)
     {
         if (!Common.Testing) watch = new(parent);
         this.interrupt = Common.Testing ? interrupt : null;
@@ -89,7 +92,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         Common.State.StartupApps = skipStartup ? "checking" : selectStartup ? "selected" : "windows";
         this.targeted = targeted;
         if (selectStartup && !Common.Testing) selection = StartupSelection.Current();
-        allowFallback = !Common.Testing && mode == "--fallback";
+        fallback = FallbackMode(Common.Testing, mcpHost, mode);
         _width = width;
         _height = height;
         Text = L.Get("TrayTitle");
@@ -204,15 +207,24 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         prompt.SetPromptForCredsOnClient(false);
         prompt.SetPromptForCredentials(false);
 
-        // 仅手动登录允许弹出 Windows 凭据提示。
+        // MCP 仅在首次身份认证失败后转为一次本机手动登录，不读取或保存凭据。
         if (!reconnect && _mode != LoginMode.Windows)
         {
             using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
             var account = identity.Name;
-            if (_mode == LoginMode.Manual) Common.State.Write("credentials", null, _width, _height);
+            bool mcpPrompt = fallback == LoginMode.Manual && _mode == LoginMode.Manual;
+            if (_mode == LoginMode.Manual)
+            {
+                RequireLogin(attempt);
+                if (!Common.NoChild()) throw new InvalidOperationException(L.Get("SessionUnknown"));
+                Common.State.Write("credentials", null, _width, _height);
+            }
             bool remember = false;
-            var cred = _mode == LoginMode.Saved ? SignInStore.Current.Read() : Cred.Prompt(account, out remember);
+            var cred = _mode == LoginMode.Saved ? SignInStore.Current.Read() : Cred.Prompt(account, mcpPrompt, out remember);
+            if (_closing || attempt != _attempt || Common.State.CleanupOnly) return;
             if (cred is null) throw new InvalidOperationException(L.Get("CredentialsMissing"));
+            if (mcpPrompt) startedAt = Environment.TickCount64;
+            RequireLogin(attempt);
             var (name, password) = cred.Value;
             if (string.Equals(name, Environment.UserName, StringComparison.OrdinalIgnoreCase)) name = account;
             if (!string.Equals(name, account, StringComparison.OrdinalIgnoreCase) || password.Length == 0)
@@ -449,7 +461,8 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         else
         {
             pendingSave = null;
-            if (!Common.State.CleanupOnly && !startup.Submitted && allowFallback && CanRetry(discReason, badCredentials, loginComplete, _mode == LoginMode.Windows, Common.NoChild()))
+            if (!Common.State.CleanupOnly && !startup.Submitted && fallback is LoginMode retry &&
+                CanRetry(discReason, badCredentials, loginComplete, _mode == LoginMode.Windows, Common.NoChild()))
             {
                 _attempt++;
                 if (!startup.TryRemove()) { Fail(L.Get("StartupCleanup")); return; }
@@ -459,7 +472,7 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
                 Common.State.Timing.Remove("child");
                 markedBeforeLogin = false;
                 Common.State.Connection++;
-                _mode = LoginMode.Saved;
+                _mode = retry;
                 BeginInvoke(() =>
                 {
                     if (_closing) return;

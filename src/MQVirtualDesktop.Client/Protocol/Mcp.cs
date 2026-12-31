@@ -4,17 +4,21 @@ using System.Text.Json.Nodes;
 namespace MQVirtualDesktop;
 
 /// <summary>一个 MCP 服务实例只使用一条代理连接。验证模式仅允许启动自有窗口。</summary>
-sealed class Mcp(bool testing, CodexBinding? binding, AgentBinding agent)
+sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent)
 {
     AgentClient client = new();
-    bool fixtureStarted;
-    readonly string verificationOwner = Guid.NewGuid().ToString("N");
-
-    public static void Run(bool testing = false, bool codex = false, bool shared = false)
+    bool HasFixture(string owner, bool releasableOnly = false)
     {
-        var parent = CodexBinding.ParentName();
-        bool strict = codex || !testing && !shared && string.Equals(parent, "codex", StringComparison.OrdinalIgnoreCase);
-        var server = new Mcp(testing, strict ? new CodexBinding() : null, new AgentBinding(parent, shared));
+        var response = DesktopClient.Call(client, new() { ["op"] = "list_tasks", ["owner"] = owner }, true);
+        return response["tasks"]!.AsArray().Any(t => (bool?)t?["own"] == true && (!releasableOnly ||
+            (bool?)t!["canEnd"] == true && (bool?)t["cleanupPending"] != true && t["cleanupError"] == null));
+    }
+    bool fixtureStarted;
+
+    public static void Run(bool testing = false, bool verifyCodex = false, bool shared = false)
+    {
+        var verificationOwner = testing && !verifyCodex ? Guid.NewGuid().ToString("N") : null;
+        var server = new Mcp(testing, verificationOwner, AgentBinding.ForStdio(shared, verifyCodex));
         try { server.Serve(); }
         finally { server.client.Dispose(); }
     }
@@ -89,7 +93,8 @@ sealed class Mcp(bool testing, CodexBinding? binding, AgentBinding agent)
             stdout.Flush();
         }
         // 普通任务断线保留，只有验证程序主动释放自己的测试窗口。
-        if (testing && binding == null && fixtureStarted) DesktopClient.Call(client, new() { ["op"] = "release", ["owner"] = verificationOwner }, true);
+        if (verificationOwner != null && fixtureStarted && HasFixture(verificationOwner, releasableOnly: true))
+            DesktopClient.Call(client, new() { ["op"] = "release", ["owner"] = verificationOwner }, true);
 
         void Reject(int code, string key)
         {
@@ -111,18 +116,19 @@ sealed class Mcp(bool testing, CodexBinding? binding, AgentBinding agent)
             if (ToolCatalog.Validate(name, args) is string error) return Text(error, true);
             var q = args.DeepClone().AsObject();
             q["op"] = name;
-            if (testing && name == "launch")
-            {
-                bool second = fixtureStarted && (string?)args["command"] == "fixture-second";
-                if (!second && (fixtureStarted || (string?)args["command"] != "fixture")) return Text(L.Get("FixtureOnly"), true);
-                q = new() { ["op"] = "fixture", ["second"] = second };
-            }
-            if (binding != null) q["owner"] = binding.Require(parameters);
-            else if (testing) q["owner"] = verificationOwner;
+            if (verificationOwner != null) q["owner"] = verificationOwner;
             else
             {
                 q["owner"] = agent.Require(parameters);
                 q["agent"] = agent.Label;
+            }
+            if (testing && name == "launch")
+            {
+                string owner = (string)q["owner"]!;
+                bool started = fixtureStarted && HasFixture(owner);
+                bool second = started && (string?)args["command"] == "fixture-second";
+                if (!second && (started || (string?)args["command"] != "fixture")) return Text(L.Get("FixtureOnly"), true);
+                q = new() { ["op"] = "fixture", ["second"] = second, ["owner"] = owner };
             }
             if (name is "status" or "ensure_ready" || (!testing && name == "launch"))
             {
@@ -137,11 +143,8 @@ sealed class Mcp(bool testing, CodexBinding? binding, AgentBinding agent)
                         else
                         {
                             var exe = ((string)args["command"]!).Replace('/', '\\');
-                            LaunchTarget.Validate(exe, (string?)args["args"]);
-                            var item = AllowedApps.Registered(exe);
-                            using var file = File.OpenRead(item.Exe);
-                            AllowedApps.CheckHash(item, file);
-                            q["command"] = item.Exe;
+                            LaunchTarget.Validate(exe);
+                            q["command"] = exe;
                         }
                     }
                     catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)

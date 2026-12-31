@@ -5,7 +5,14 @@ using System.Text.Json.Nodes;
 namespace MQVirtualDesktop;
 
 // 句柄和 PID 都会复用，必须同时核对启动时间与窗口实例。
-sealed record WindowTarget(long Handle, int Pid, long Started, Rectangle Tile, string Key, Guid Instance, OwnerIdentity[] Owners);
+sealed record WindowTarget(long Handle, int Pid, long Started, Rectangle Tile, string Key, Guid Instance, OwnerIdentity[] Owners)
+{
+    // 普通窗口始终使用自身身份，复制并更新窗口时不能沿用旧 PID。
+    public ProviderIdentity? ConsoleHost { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public int ProviderPid => ConsoleHost?.Pid ?? Pid;
+    [System.Text.Json.Serialization.JsonIgnore] public long ProviderStarted => ConsoleHost?.Started ?? Started;
+}
+sealed record ProviderIdentity(int Pid, long Started);
 sealed record OwnerIdentity(long Handle, int Pid, long Started, Guid Instance);
 
 // 只保留提交动作需要的身份和能力，不缓存正文、选区、截图或其余观察结果。
@@ -27,7 +34,7 @@ sealed class DesktopReferences(Func<long>? clock = null)
         Clear();
         if (offset < 0 || offset > int.MaxValue - ToolLimits.WindowPageSize) throw new ArgumentOutOfRangeException(nameof(offset));
         // 先限定为已复核的任务窗口，再执行查询和分页，偏移量按匹配项计算。
-        if (pid != null) source = source.Where(row => row.Target.Pid == pid);
+        if (pid != null) source = source.Where(row => row.Target.Pid == pid || row.Target.ProviderPid == pid);
         if (query != null) source = source.Where(row =>
             ((string?)row.Description["title"])?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
             ((string?)row.Description["process"])?.Contains(query, StringComparison.OrdinalIgnoreCase) == true);

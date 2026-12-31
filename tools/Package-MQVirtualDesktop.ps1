@@ -68,10 +68,10 @@ foreach ($framework in $runtime) {
         Copy-Item "$path/THIRD-PARTY-NOTICES.TXT" "$out/ThirdParty/$pack-NOTICES.txt"
     }
 }
-foreach ($file in 'LICENSE','注销桌面.cmd','MQVirtualDesktop-skill.zip') { Copy-Item "$legacy/$file" $out }
-foreach ($picture in 'fullscreen','zoom','pan','multiwindow') { Copy-Item "docs/images/$picture-zh.jpg" "$out/images/" }
-(Get-Content docs/使用说明.md -Raw).Replace('具备本机 RDP ActiveX 和 .NET 10 Desktop Runtime。','具备本机 RDP ActiveX。此便携包已内置 .NET 10 桌面运行时。') | Set-Content "$out/MQVirtualDesktop使用说明.md"
-(Get-Content docs/Guide.md -Raw).Replace('the local RDP ActiveX control and .NET 10 Desktop Runtime.', 'and the local RDP ActiveX control. The .NET 10 Desktop Runtime is included.') | Set-Content "$out/MQVirtualDesktop-Guide.md"
+foreach ($file in 'LICENSE','注销桌面.cmd','MQVirtualDesktop-skill.zip','版本更新.md','使用说明.md','UserGuide.md') {
+    Copy-Item -LiteralPath "$legacy/$file" -Destination $out
+}
+Copy-Item -Path "$legacy/images/*.jpg" -Destination "$out/images"
 
 $files = Get-ChildItem $out -Recurse -Force -File | Sort-Object FullName
 $files | ForEach-Object {

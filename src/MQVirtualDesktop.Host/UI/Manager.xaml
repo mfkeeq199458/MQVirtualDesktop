@@ -62,11 +62,12 @@
                         <StackPanel>
                             <TextBlock x:Name="HeroTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
                             <TextBlock x:Name="HeroDetail" Style="{StaticResource Subtle}" TextWrapping="Wrap" MaxHeight="76" Margin="0,8,0,12"/>
-                            <UniformGrid Columns="2" x:Name="Modes" Height="80">
+                            <TextBlock Text="{ui:Loc TaskLayout}" FontWeight="SemiBold" Margin="0,5,0,0"/>
+                            <UniformGrid Columns="2" x:Name="Modes" Height="76">
                                 <RadioButton x:Name="Rotate" Checked="ChangeMode" VerticalContentAlignment="Center" Padding="7,0">
                                     <StackPanel>
                                         <TextBlock FontWeight="SemiBold" Text="{ui:Loc Rotation}"/>
-                                        <TextBlock Style="{StaticResource Subtle}" Text="{ui:Loc RotationSummary}" Margin="0,5,0,0"/>
+                                        <TextBlock Style="{StaticResource Subtle}" x:Name="RotateHint" Text="{ui:Loc RotationSummary}" Margin="0,5,0,0"/>
                                     </StackPanel>
                                 </RadioButton>
                                 <RadioButton x:Name="Parallel" Checked="ChangeMode" VerticalContentAlignment="Center" Padding="7,0">
@@ -80,14 +81,17 @@
                             <StackPanel x:Name="LaunchActions" Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button x:Name="StartButton" Style="{StaticResource Primary}" Click="StartHost" Padding="24,0" Height="42" Content="{ui:Loc Start}"/>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal">
+                            <WrapPanel>
                                 <Button x:Name="ControlDesktop" Visibility="Collapsed" Click="ControlClick" Height="42" Padding="20,0"
                                         Style="{StaticResource Primary}" Content="{ui:Loc ControlDesktop}"/>
                                 <Button x:Name="ViewDesktop" Margin="8,0,0,0" Click="OpenDesktop" Content="{ui:Loc ViewDesktop}"/>
                                 <Button x:Name="CopySkill" Margin="10,0,0,0" Visibility="Collapsed" Click="CopyCommand" Height="42" Padding="14,0">
                                     <TextBlock x:Name="CopyText" Text="{ui:Loc CopySkill}"/>
                                 </Button>
-                            </StackPanel>
+                            </WrapPanel>
+                            <Expander x:Name="DisplayDetails" Header="{ui:Loc DisplayDetails}" Visibility="Collapsed" Margin="0,14,0,0">
+                                <TextBlock x:Name="DisplayMetrics" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="20,5,0,0"/>
+                            </Expander>
                                 <Button x:Name="ResizeCanvas" Click="DisplayCommand" Visibility="Collapsed" Content="{ui:Loc MeasureAgain}" HorizontalAlignment="Left"/>
                                 <Button x:Name="DisplayAction" Click="DisplayCommand" HorizontalAlignment="Left" Margin="0,14,0,0"
                                         Visibility="Collapsed" Style="{StaticResource Primary}"/>
@@ -269,6 +273,7 @@
                                             <Setter Property="Padding" Value="9,0"/>
                                         </Style>
                                     </StackPanel.Resources>
+                                    <Button x:Name="ForceEndButton" Click="TaskCommand" Content="{ui:Loc ForceEnd}" Foreground="{StaticResource Red}"/>
                                     <Button x:Name="SwitchDesktop" Click="ActivateTask" Content="{ui:Loc SwitchDesktop}"/>
                                     <Button x:Name="ExpandPreview" Click="PinTask" Content="{ui:Loc DeskFull}" ToolTip="{ui:Loc PreviewGestures}"/>
                                 </StackPanel>
@@ -312,8 +317,14 @@
                             <ScrollViewer x:Name="PreferencesScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,10,20">
                                 <StackPanel>
                                     <StackPanel x:Name="AppPanel">
+                                        <TextBlock Style="{StaticResource Title}" Text="{ui:Loc QuickRun}"/>
+                                        <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Text="{ui:Loc QuickRunHint}" Margin="0,6,0,0"/>
+                                        <Button x:Name="AppBrowse" Content="{ui:Loc BrowseApp}" Click="UpdateAllowed"
+                                                HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,0" IsEnabled="False"/>
+                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,18"/>
+                                        <TextBlock Style="{StaticResource Title}" Text="{ui:Loc AllowedTitle}" Margin="0,0,0,6"/>
                                         <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Text="{ui:Loc AllowedHint}" Margin="0,0,0,8"/>
-                                        <ListBox x:Name="AllowedList" SelectionChanged="SelectAllowed" Height="156" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                        <ListBox x:Name="AllowedList" SelectionChanged="SelectAllowed" Height="110" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                   AutomationProperties.Name="{ui:Loc AllowedTitle}">
                                             <ListBox.ItemTemplate>
                                                 <DataTemplate>
@@ -358,57 +369,34 @@
                                             <ComboBoxItem Content="简体中文"/>
                                             <ComboBoxItem Content="English"/>
                                         </ComboBox>
-                                        <Expander x:Name="AgentPanel" Expanded="RefreshAgent" Header="{ui:Loc AgentAccess}" Margin="0,22,0,0">
-                                            <StackPanel Margin="0,10,0,0">
-                                                <TextBlock Text="{ui:Loc AgentHint}" Style="{StaticResource Subtle}" TextWrapping="Wrap"/>
-                                                <TextBox x:Name="McpPath" IsReadOnly="True" TextWrapping="Wrap" Padding="6" Margin="0,10"
-                                                         AutomationProperties.Name="{ui:Loc AgentAccess}"/>
-                                                <ComboBox x:Name="AgentFormat" Height="34" SelectionChanged="UpdateConfig"
-                                                          AutomationProperties.Name="{ui:Loc AgentAccess}">
-                                                    <ComboBoxItem Content="{ui:Loc GenericConfig}"/>
-                                                    <ComboBoxItem Content="OpenCode v2 · JSON"/>
-                                                    <ComboBoxItem Content="Codex · TOML"/>
-                                                    <ComboBoxItem Content="{ui:Loc SharedConfig}"/>
-                                                </ComboBox>
-                                                <DockPanel Margin="0,10,0,6">
-                                                    <Button DockPanel.Dock="Right" Click="ChooseAgentFile" Content="{ui:Loc ChooseAgentFile}" Padding="8,0" Margin="6,0,0,0"/>
-                                                    <TextBox x:Name="AgentFile" Padding="5" TextWrapping="Wrap" IsReadOnly="True"
-                                                             AutomationProperties.Name="{ui:Loc ChooseAgentFile}"/>
-                                                </DockPanel>
-                                                <TextBlock x:Name="AgentState" TextWrapping="Wrap" Margin="0,2,0,8" AutomationProperties.LiveSetting="Polite"/>
-                                                <UniformGrid Columns="3">
-                                                    <Button x:Name="AddAgent" Content="{ui:Loc AddAgent}" Click="ChangeAgent" Padding="4,0" IsEnabled="False"/>
-                                                    <Button x:Name="RemoveAgent" Content="{ui:Loc RemoveAgent}" Click="ChangeAgent" Padding="4,0" Margin="4,0" IsEnabled="False"/>
-                                                    <Button Content="{ui:Loc RefreshAgent}" Click="RefreshAgent" Padding="4,0"/>
-                                                </UniformGrid>
-                                                <TextBox x:Name="AgentConfig" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="155"
-                                                         VerticalScrollBarVisibility="Auto" FontFamily="Consolas" Padding="6" Margin="0,8"
-                                                         AutomationProperties.Name="{ui:Loc CopyConfig}"/>
-                                                <UniformGrid Columns="2">
-                                                    <Button Content="{ui:Loc CopyConfig}" Click="CopyAgentText" Margin="0,0,4,0"/>
-                                                    <Button Content="{ui:Loc CopySkill}" Click="CopyAgentText" Margin="4,0,0,0" x:Name="CopyAgentPrompt"/>
-                                                </UniformGrid>
-                                                <TextBlock Text="{ui:Loc AgentTasks}" FontWeight="SemiBold" Margin="0,16,0,4"/>
-                                                <TextBlock x:Name="AgentStatus" TextWrapping="Wrap" Style="{StaticResource Subtle}"/>
-                                            </StackPanel>
-                                        </Expander>
-                                        <Expander Header="{ui:Loc Advanced}" Margin="0,24,0,0">
-                                            <StackPanel Margin="0,12,0,0">
-                                                <Button x:Name="Diagnosis" Click="ShowDiagnostics" Content="{ui:Loc Diagnostics}"/>
-                                                <Button Margin="0,8" Click="OpenLog" Content="{ui:Loc ViewLog}"/>
+                                        <TextBlock Style="{StaticResource Title}" Text="{ui:Loc AiSetup}" Margin="0,22,0,6"/>
+                                        <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Text="{ui:Loc AiSetupHint}"/>
+                                        <Button x:Name="CopyMcpConfigButton" Content="{ui:Loc CopyConfig}" Click="CopyMcpConfig" Margin="0,8,0,0"/>
+                                        <Expander x:Name="AdvancedSettings" Header="{ui:Loc Advanced}" Margin="0,24,0,0">
+                                            <StackPanel Margin="0,16,0,0">
+                                                <TextBlock Text="{ui:Loc LoginGroup}" FontSize="15" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="LoginHint" Text="{ui:Loc LoginHint}" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="0,7,0,12"/>
                                                 <Button x:Name="ManualButton" Click="StartHost" Content="{ui:Loc Manual}"/>
-                                                <Button x:Name="Restore" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="0,4,0,0"
-                                                        Foreground="{StaticResource Blue}" Click="ChangeLoginData" Content="{ui:Loc RestoreStartup}"/>
+                                                <Button x:Name="Saved" Click="StartHost" Content="{ui:Loc UseSaved}" Margin="0,8"/>
+                                                <Button x:Name="Fallback" Click="StartHost" Content="{ui:Loc Fallback}"/>
+                                                <TextBlock Text="{ui:Loc FallbackHint}" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+
                                                 <Border Height="1" Background="{StaticResource Line}" Margin="0,18"/>
                                                 <TextBlock Text="{ui:Loc SavedGroup}" FontSize="15" FontWeight="SemiBold"/>
-                                                <TextBlock Text="{ui:Loc SavedHint}" Style="{StaticResource Subtle}" Margin="0,7,0,14"/>
-                                                <Button x:Name="Saved" Content="{ui:Loc UseSaved}" Click="StartHost" Height="42"/>
-                                                <Button x:Name="Fallback" Margin="0,10,0,0" Padding="10,8" Click="StartHost">
-                                                    <TextBlock Text="{ui:Loc Fallback}" TextAlignment="Center" TextWrapping="Wrap"/>
-                                                </Button>
-                                                <Button Foreground="{StaticResource Red}" Style="{StaticResource Quiet}" x:Name="Forget" Click="ChangeLoginData" Margin="0,8,0,0"
-                                                        Content="{ui:Loc Forget}"/>
-                                                <TextBlock x:Name="VersionText" Style="{StaticResource Subtle}" Margin="0,14"/>
+                                                <TextBlock Text="{ui:Loc SavedHint}" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="0,7,0,8"/>
+                                                <Button x:Name="Forget" Foreground="{StaticResource Red}" Style="{StaticResource Quiet}"
+                                                        Click="ChangeLoginData" Content="{ui:Loc Forget}"/>
+
+                                                <Border Height="1" Background="{StaticResource Line}" Margin="0,18"/>
+                                                <TextBlock Text="{ui:Loc Troubleshooting}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                                                <Button x:Name="Diagnosis" Click="ShowDiagnostics" Content="{ui:Loc Diagnostics}"/>
+                                                <TextBlock Text="{ui:Loc DiagnosticsHint}" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="0,6,0,14"/>
+                                                <Button Click="OpenLog" Content="{ui:Loc ViewLog}"/>
+                                                <TextBlock Text="{ui:Loc LogHint}" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="0,6,0,14"/>
+                                                <Button x:Name="Restore" Click="ChangeLoginData" Content="{ui:Loc RestoreStartup}"/>
+                                                <TextBlock Text="{ui:Loc RestoreHint}" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                                <Border Height="1" Background="{StaticResource Line}" Margin="0,18,0,12"/>
+                                                <TextBlock x:Name="VersionText" Style="{StaticResource Subtle}" TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </Expander>
                                     </StackPanel>

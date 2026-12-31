@@ -50,10 +50,11 @@ internal sealed class AgentClient(string? expectedLaunch = null, int expectedCon
 
     void Connect(int timeoutMs)
     {
-        var p = new NamedPipeClientStream(".", Common.AgentPipe, PipeDirection.InOut, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
+        var p = new NamedPipeClientStream(".", Common.AgentPipe, PipeDirection.InOut, PipeOptions.Asynchronous);
         try
         {
             p.Connect(timeoutMs);
+            AccountPipe.VerifyOwner(p);
             if (!IsExpectedAgent(p)) throw new InvalidOperationException(L.Get("AgentInvalid"));
         }
         catch { p.Dispose(); throw; }

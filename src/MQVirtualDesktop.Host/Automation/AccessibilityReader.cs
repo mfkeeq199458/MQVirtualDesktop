@@ -136,7 +136,7 @@ internal static class AccessibilityReader
             var chain = new HashSet<string>();
             while (current != null && chain.Count <= ToolLimits.Depth)
             {
-                if (current.Current.ProcessId != target.Pid || SensitivePolicy.Protected(current.Current) ||
+                if (current.Current.ProcessId != target.ProviderPid || SensitivePolicy.Protected(current.Current) ||
                     current.GetRuntimeId() is not { Length: > 0 } id || !chain.Add(string.Join(".", id))) return [];
                 if (Automation.Compare(current, root)) return chain;
                 current = Walker.GetParent(current);
@@ -172,7 +172,7 @@ internal static class AccessibilityReader
         }) cache.Add(property);
         var data = element.GetUpdatedCache(cache).Cached;
         // 窗口的进程、会话和启动时间在遍历前后由 WindowAccess 复核。
-        if (data.ProcessId != target.Pid) throw new InvalidOperationException(L.Get("ForeignControl"));
+        if (data.ProcessId != target.ProviderPid) throw new InvalidOperationException(L.Get("ForeignControl"));
         if (SensitivePolicy.Protected(data)) throw new InvalidOperationException(L.Get("Protected"));
         var supported = element.GetSupportedPatterns();
         var actions = new List<string>();
@@ -269,7 +269,7 @@ internal static class AccessibilityReader
         }
         if (reference.RuntimeId.Length == 0 || !(element.GetRuntimeId() ?? []).SequenceEqual(reference.RuntimeId)) throw Stale();
         var state = element.Current;
-        if (state.ProcessId != target.Pid) throw new InvalidOperationException(L.Get("ForeignControl"));
+        if (state.ProcessId != target.ProviderPid) throw new InvalidOperationException(L.Get("ForeignControl"));
         if (SensitivePolicy.Protected(state)) throw new InvalidOperationException(L.Get("Password"));
         if (state.ProcessId != reference.ProcessId || (state.Name ?? "") != reference.Name
             || Role(state.ControlType) != reference.Role
@@ -299,7 +299,7 @@ internal static class AccessibilityReader
         void Readable()
         {
             var current = element.Current;
-            if (current.ProcessId != target.Pid || SensitivePolicy.Protected(current) ||
+            if (current.ProcessId != target.ProviderPid || SensitivePolicy.Protected(current) ||
                 !(element.GetRuntimeId() ?? []).SequenceEqual(reference.RuntimeId)) throw Stale();
         }
         Action submit;

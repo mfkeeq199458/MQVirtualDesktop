@@ -17,7 +17,8 @@ sealed partial class Takeover : DeskWindow, IDisposable
     internal int? ControlVersion { get; private set; }
     readonly DispatcherTimer monitor = new() { Interval = TimeSpan.FromMilliseconds(750) };
     bool checkingControl;
-    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(650) };
+    readonly PreviewRate rate = new(33);
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     readonly string key;
     readonly int session;
     readonly bool canResume, privateView;
@@ -246,6 +247,7 @@ sealed partial class Takeover : DeskWindow, IDisposable
         timer.Stop();
         int current = Volatile.Read(ref generation);
         var client = pipe;
+        long started = Environment.TickCount64;
         var previous = visibleFrame;
         bool acquire = !active;
         try
@@ -282,6 +284,8 @@ sealed partial class Takeover : DeskWindow, IDisposable
             monitor.Start();
             if (gesture == null && pendingClick == null)
             {
+                bool changed = previous?.Id != image.Id || previous.Cursor != image.Cursor;
+                timer.Interval = rate.Next(changed || input != null, Environment.TickCount64 - started);
                 visibleFrame = image;
                 ShowFrame(image.WithPointer());
             }

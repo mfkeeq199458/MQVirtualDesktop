@@ -5,18 +5,15 @@ static class GuardChecks
     internal static int Run()
     {
         if (AgentWait.Expired(0, 89999) || !AgentWait.Expired(0, 90000)) return 1;
-        if (!LaunchTarget.IsGuiProgram(Application.ExecutablePath) ||
-            LaunchTarget.IsGuiProgram(Path.Combine(AppContext.BaseDirectory, "MQVirtualDesktop.exe")) ||
-            LaunchTarget.IsGuiProgram(typeof(string).Assembly.Location) ||
-            LaunchTarget.IsGuiProgram(Path.Combine(AppContext.BaseDirectory, "MQVirtualDesktop.Host.runtimeconfig.json"))) return 1;
-        LaunchTarget.Validate(Application.ExecutablePath, null);
+        LaunchTarget.Validate(Application.ExecutablePath);
+        LaunchTarget.Validate(Path.Combine(AppContext.BaseDirectory, "MQVirtualDesktop.exe"));
         foreach (var rejected in new[] { typeof(Program).Assembly.Location, "relative.exe", @"\\server.invalid\share\test.exe",
             @"\\?\" + Application.ExecutablePath })
         {
-            try { LaunchTarget.Validate(rejected, null); return 1; }
+            try { LaunchTarget.Validate(rejected); return 1; }
             catch (ArgumentException) { }
         }
-        if (new[] { "--user-data-dir=a", "-USER-DATA-dir b", "/user-data-dir=c", "--user-\"data\"-dir=d" }
+        if (new[] { "--user-data-dir=a", "-USER-DATA-dir=b", "/user-data-dir=c", "--user-\"data\"-dir=d" }
             .Any(arg => !LaunchTarget.HasProfileArgument(arg))) return 1;
         const string site = "https://example.invalid/";
         if (LaunchTarget.HasProfileArgument(site + "user-data-dir")) return 1;

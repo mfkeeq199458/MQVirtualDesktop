@@ -234,6 +234,21 @@ static partial class Layers
         lock (Gate) return new JsonArray(All.Keys.Select(k => (JsonNode)k).ToArray());
     }
 
+    // 不等待输入权或窗口枚举。与 All.Remove 同锁，不能对已回收的作业句柄执行终止。
+    public static void TerminateNow(Layer layer)
+    {
+        bool Terminate()
+        {
+            lock (Gate)
+            {
+                if (!All.TryGetValue(layer.Key, out var current) || current != layer || !TerminateJobObject(layer.Job, 0))
+                    throw new InvalidOperationException(L.Get("CloseFailed"));
+                return true;
+            }
+        }
+        LayerClipboard.EndOwner(layer, SessionLink.Connection, Terminate, immediate: true);
+    }
+
     public static void Release(Layer layer, Action? guard = null, Action? recheck = null)
     {
         int generation = SessionLink.Connection;

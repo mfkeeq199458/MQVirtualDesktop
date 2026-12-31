@@ -14,11 +14,10 @@ sealed partial class Manager
     sealed record Card(string Key, string Title, string Status, Brush Color, string Queue, string Time,
         ImageSource? Image, string Hint);
     readonly HashSet<string> hidden = [];
-    readonly Dictionary<string, (PreviewImage Frame, ImageSource Image)> thumbnails = [];
+    readonly Dictionary<string, (PreviewImage Frame, ImageSource Image, int Failures)> thumbnails = [];
     readonly Dictionary<string, string> thumbnailStates = [];
     bool overview, previewSuspended;
     string? activate, activeDesktop, rememberedSelection, workspaceLaunch;
-    AgentClient? switching;
     readonly HashSet<AgentClient> readingCards = [];
     readonly Dictionary<string, Picture> pictures = [];
     readonly Dictionary<(string Key, bool Pinned), Rectangle> pictureBounds = [];
@@ -151,7 +150,13 @@ sealed partial class Manager
 
     void RequestDesktop(Row row)
     {
-        if (!rotation || row.Private || row.Manual || changing || BlockedByOperator(row.Key)) return;
+        if (!rotation || row.Ending || row.Private || row.Manual || changing || BlockedByOperator(row.Key)) return;
+        if (row.Busy && activeDesktop == row.Key)
+        {
+            activate = null;
+            RefreshFrame();
+            return;
+        }
         activate = row.Key;
         if (FrameImage.Source == null) PreviewHint.Text = L.Get("Switching");
         else UpdateFrameDetail(row, "Switching");
@@ -181,13 +186,13 @@ sealed partial class Manager
         foreach (var view in pictures.Values.ToArray())
         {
             var row = rows.FirstOrDefault(r => r.Key == view.Key);
-            if (row == null || row.Private || row.Manual) view.Close();
-            else view.Observe(row.Caption, row.Version, previewSuspended);
+            if (row == null || row.Ending || row.Private || row.Manual) view.Close();
+            else view.Observe(row.Caption, row.Version, previewSuspended, row.Busy);
         }
         foreach (var id in pictureBounds.Keys.ToArray())
             if (!rows.Any(r => r.Key == id.Key)) pictureBounds.Remove(id);
         foreach (var key in thumbnails.Keys.ToArray())
-            if (!rows.Any(r => r.Key == key && !r.Private && !r.Manual && r.Version == thumbnails[key].Frame.Version))
+            if (!rows.Any(r => r.Key == key && !r.Ending && !r.Private && !r.Manual && r.Version == thumbnails[key].Frame.Version))
                 thumbnails.Remove(key);
         foreach (var key in thumbnailStates.Keys.Except(rows.Select(r => r.Key)).ToArray()) thumbnailStates.Remove(key);
         updatingList = true;
@@ -241,7 +246,7 @@ sealed partial class Manager
         var view = new Picture(row.Key, row.Caption, launch, source.Generation, monitor,
             pinned: sender == Pin || sender == Full, slot: row.Slot, saved: pictureBounds.GetValueOrDefault(id),
             initialZoom: sender == ExpandPreview ? previewZoom.Current : null);
-        view.Observe(row.Caption, row.Version, previewSuspended);
+        view.Observe(row.Caption, row.Version, previewSuspended, row.Busy);
         pictures.Add(row.Key, view);
         view.Closed += (_, _) =>
         {
@@ -262,8 +267,8 @@ sealed partial class Manager
         for (int i = 0; i < rows.Length; i++)
         {
             var row = rows[i];
-            var (frame, image) = thumbnails.GetValueOrDefault(row.Key);
-            var state = row.Private ? L.Get("PrivateTask") : row.Manual ? L.Get("ManualActive") :
+            var (frame, image, _) = thumbnails.GetValueOrDefault(row.Key);
+            var state = row.Ending ? row.State : row.Private ? L.Get("PrivateTask") : row.Manual ? L.Get("ManualActive") :
                 row.Busy ? L.Get("Running") : rotation && row.Key != activeDesktop ? L.Get("Inactive") :
                 thumbnailStates.GetValueOrDefault(row.Key) ?? L.Get("WaitingPreview");
             var item = new Card(row.Key, row.Caption, row.TabState, row.Color, row.QueueText,
@@ -278,7 +283,7 @@ sealed partial class Manager
         int revision = frameVersion;
         string launch = (string)state["launchId"]!;
         int generation = (int)state["connection"]!;
-        bool Current() => revision == frameVersion && overview && !closed && IsVisible &&
+        bool Current() => revision == frameVersion && overview && !previewSuspended && !closed && IsVisible &&
             WindowState != WindowState.Minimized && connection?.Launch == launch && connection?.Generation == generation;
         async Task<(Row Row, PreviewImage? Frame, string Kind)> Read(Row row)
         {
@@ -293,11 +298,11 @@ sealed partial class Manager
             catch { return (row, null, "failed"); }
             finally { readingCards.Remove(client); }
         }
-        var tasks = Tasks.Items.Cast<Row>().Where(row => !row.Busy && !row.Manual && !row.Private &&
+        var tasks = Tasks.Items.Cast<Row>().Where(row => !row.Ending && !row.Manual && !row.Private &&
             (!rotation || activeDesktop == row.Key)).Select(Read).ToArray();
         var frames = await Task.WhenAll(tasks);
         if (!Current()) return;
-        timer.Interval = IdleInterval;
+        frameTimer.Interval = TimeSpan.FromMilliseconds(300);
         if (frames.Length == 0) return;
 
         // 首张图读完后，慢窗口可能仍在取图。整组收齐再复核，避免早到图像越过隐私、暂停或接管。
@@ -306,9 +311,17 @@ sealed partial class Manager
         if ((bool?)latest["ok"] != true || (bool?)latest["available"] != true ||
             (int?)latest["session"] != (int?)state["childSession"] || (string?)latest["launchId"] != launch ||
             (int?)latest["connection"] != generation) throw new IOException(L.Get("AgentInvalid"));
+        if ((bool?)latest["scaling"] == true || (bool?)latest["resizing"] == true)
+        {
+            thumbnails.Clear();
+            thumbnailStates.Clear();
+            UpdateCards();
+            return;
+        }
         foreach (var (row, frame, kind) in frames)
         {
-            if (PreviewImage.PublicVersion(latest, row.Key, launch, generation) != row.Version ||
+            if (!Tasks.Items.Cast<Row>().Any(r => r.Key == row.Key && r.Version == row.Version && !r.Private && !r.Manual && !r.Ending) ||
+                PreviewImage.PublicVersion(latest, row.Key, launch, generation) != row.Version ||
                 frame != null && (frame.Version != row.Version || frame.Connection != generation))
             {
                 thumbnails.Remove(row.Key);
@@ -318,17 +331,22 @@ sealed partial class Manager
             {
                 var previous = thumbnails.GetValueOrDefault(row.Key);
                 thumbnails[row.Key] = (frame, previous.Frame?.Id == frame.Id && previous.Frame.Cursor == frame.Cursor ?
-                    previous.Image : frame.WithPointer());
+                    previous.Image : frame.WithPointer(), 0);
                 thumbnailStates[row.Key] = L.Get(kind == "unchanged" ? "Still" : "ReadOnly");
             }
-            else if (kind == "failed")
+            else if (kind == "retry" && thumbnails.TryGetValue(row.Key, out var cached) && cached.Failures < PreviewRate.MaxRetries)
+            {
+                thumbnails[row.Key] = (cached.Frame, cached.Image, cached.Failures + 1);
+                thumbnailStates[row.Key] = L.Get("FramePaused");
+            }
+            else if (kind is "failed" or "retry")
             {
                 thumbnails.Remove(row.Key);
                 thumbnailStates[row.Key] = L.Get("CaptureFailed");
             }
             else thumbnailStates[row.Key] = L.Get(kind == "inactive" ? "Inactive" : "Running");
         }
-        Display(state, latest);
+        UpdateCards();
     }
 
     async void PauseEverything(object sender, RoutedEventArgs e)

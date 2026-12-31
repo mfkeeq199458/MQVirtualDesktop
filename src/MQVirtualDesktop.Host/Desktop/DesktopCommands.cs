@@ -6,7 +6,7 @@ namespace MQVirtualDesktop;
 /// <summary>在绑定区域内执行。坐标只转换一次，真实输入前重新核对窗口归属。</summary>
 static class DesktopCommands
 {
-    public static JsonObject Handle(Layer layer, JsonObject q, Action guard, bool manual = false)
+    public static JsonObject Handle(Layer layer, JsonObject q, Action guard, bool manual = false, Action<int>? launched = null)
     {
         var op = (string)q["op"]!;
         if (op is "clipboard_read" or "clipboard_write")
@@ -18,8 +18,8 @@ static class DesktopCommands
                 {
                     guard();
                     var (pid, note, state, active) = (string?)q["folder"] is string path
-                        ? LayerLauncher.Launch(layer, Application.ExecutablePath, FolderWindow.Arguments(path, layer.Key), guard, folderView: true)
-                        : LayerLauncher.Launch(layer, (string)q["command"]!, (string?)q["args"] ?? "", guard);
+                        ? LayerLauncher.Launch(layer, Application.ExecutablePath, FolderWindow.Arguments(path, layer.Key), guard, launched)
+                        : LayerLauncher.Launch(layer, (string)q["command"]!, (string?)q["args"] ?? "", guard, launched);
                     return new JsonObject { ["pid"] = pid, ["note"] = note, ["route"] = "in-place",
                         ["windowState"] = state, ["activeProcesses"] = active };
                 });

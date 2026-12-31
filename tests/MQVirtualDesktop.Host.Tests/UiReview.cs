@@ -21,7 +21,16 @@ static class UiReview
         foreach (var lang in new[] { "zh", "en" })
         {
             L.UseHostLanguage(lang);
-            var home = new Manager();
+            string? copiedConfig = null;
+            bool clipboardBusy = false;
+            var home = new Manager
+            {
+                WriteMcpConfig = text =>
+                {
+                    if (clipboardBusy) throw new System.Runtime.InteropServices.COMException();
+                    copiedConfig = text;
+                }
+            };
             var question = lang == "zh" ? "请确认示例应用中的保存选项。" : "Review the save options in the sample window.";
             using var manual = new Takeover("fixture", 2, L.Format("AreaName", 2), question, true);
             var startup = new StartupDialog([
@@ -61,7 +70,9 @@ static class UiReview
                     }
                     if (home.OptionsDrawer.Visibility == Visibility.Visible)
                     {
-                        if (home.GeneralPanel.Visibility == Visibility.Visible) Visible(home.Done, home.AutoOpen, home.Resolution, home.LanguageChoice);
+                        if (name == "advanced-login") Visible(home.Done, home.LoginHint, home.ManualButton, home.Saved, home.Fallback);
+                        else if (name == "advanced-recovery") Visible(home.Done, home.Diagnosis, home.Restore, home.VersionText);
+                        else if (home.GeneralPanel.Visibility == Visibility.Visible) Visible(home.Done, home.AutoOpen, home.Resolution, home.LanguageChoice, home.CopyMcpConfigButton);
                         else Visible(home.Done, home.AllowedList, home.AppAuto, home.AppStart, home.AppRemove, home.AppAdd);
                     }
                     else if (home.Home.Visibility == Visibility.Visible)
@@ -152,19 +163,29 @@ static class UiReview
                 Check(home.Rotate.IsChecked == true && !home.Parallel.IsChecked!.Value, "initial layout selection");
                 home.OptionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Layout(home, "settings");
-                Check(home.AgentFormat.Items.Count == 4, "MCP template count");
-                foreach (var formatIndex in new[] { 0, 1, 3 })
-                {
-                    home.AgentFormat.SelectedIndex = formatIndex;
-                    var snippet = JsonNode.Parse(home.AgentConfig.Text)!;
-                    var configArgs = formatIndex == 1 ? snippet["mcp"]!["servers"]!["mqvirtualdesktop"]!["command"] :
-                        snippet["mcpServers"]!["mqvirtualdesktop"]!["args"];
-                    Check((string?)configArgs![formatIndex == 1 ? 1 : 0] == "mcp" &&
-                        (formatIndex != 3 || (string?)configArgs[1] == "--shared"), "MCP configuration");
-                }
-                home.AgentFormat.SelectedIndex = 2;
-                Check(home.AgentConfig.Text.Contains("--codex"), "Codex compatibility");
                 Layout(home, "settings-small", true);
+                home.AdvancedSettings.IsExpanded = true;
+                home.PreferencesScroll.UpdateLayout();
+                home.PreferencesScroll.ScrollToVerticalOffset(home.AdvancedSettings.TranslatePoint(new(), home.GeneralPanel).Y);
+                Layout(home, "advanced-login", true);
+                Check(home.LoginHint.Text == L.Get("LoginHint") && home.Fallback.IsEnabled, "offline login options");
+                home.PreferencesScroll.ScrollToEnd();
+                Layout(home, "advanced-recovery", true);
+                home.AdvancedSettings.IsExpanded = false;
+                home.PreferencesScroll.ScrollToTop();
+                Check(home.CopyMcpConfigButton.IsEnabled && Equals(home.CopyMcpConfigButton.Content, L.Get("CopyConfig")), "MCP copy button");
+                home.CopyMcpConfigButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(copiedConfig != null && home.SettingsNotice.Visibility == Visibility.Visible &&
+                    home.SettingsResult.Text == L.Get("Copied"), "MCP copy confirmation");
+                var config = JsonNode.Parse(copiedConfig!)!.AsObject();
+                Check(config.Count == 2 && (string?)config["command"] == Path.Combine(AppContext.BaseDirectory, "MQVirtualDesktop.exe") &&
+                    config["args"] is JsonArray { Count: 1 } arguments && (string?)arguments[0] == "mcp", "MCP clipboard JSON");
+                home.SettingsNotice.Visibility = Visibility.Collapsed;
+                clipboardBusy = true;
+                home.CopyMcpConfigButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(home.SettingsNotice.Visibility == Visibility.Visible && home.SettingsResult.Text == L.Get("CopyFailed"), "MCP copy failure");
+                home.SettingsNotice.Visibility = Visibility.Collapsed;
+                clipboardBusy = false;
                 home.Resolution.SelectedIndex = 1;
                 home.PixelWidth.Text = "799";
                 home.PixelHeight.Text = "600";
@@ -203,6 +224,8 @@ static class UiReview
                 Check(home.Parallel.IsChecked == true && home.CopySkill.Visibility == Visibility.Visible, "single-area parallel");
                 status["capacity"] = 4;
                 home.Display(state, status);
+                Check(home.LoginHint.Text == L.Get("LoginActiveHint") && !home.ManualButton.IsEnabled &&
+                    !home.Saved.IsEnabled && !home.Fallback.IsEnabled && !home.Restore.IsEnabled, "active desktop login options");
                 Layout(home, "ready");
                 Layout(home, "ready-small", true);
                 Check(home.ControlDesktop.Visibility == Visibility.Visible, "idle control available");
@@ -236,16 +259,20 @@ static class UiReview
                 status["workHeight"] = 1148;
                 status["dpi"] = 144;
                 home.Display(state, status);
-                Check(home.HeroDetail.Text.Contains("2208") && home.HeroDetail.Text.Contains("1148") &&
-                    home.HeroDetail.Text.Contains("150%") && home.ResizeCanvas.IsEnabled &&
-                    home.ResizeCanvas.Visibility == Visibility.Collapsed && home.HeroDetail.Text.Contains(L.Get("DisplayApplied")), "request and measured work area");
+                Check(home.DisplayMetrics.Text.Contains("2208") && home.DisplayMetrics.Text.Contains("1148") &&
+                    home.DisplayMetrics.Text.Contains("150%") && home.ResizeCanvas.IsEnabled &&
+                    home.ResizeCanvas.Visibility == Visibility.Collapsed && home.DisplayMetrics.Text.Contains(L.Get("DisplayApplied")), "request and measured work area");
+                Check(home.HeroDetail.Text == L.Get("SkillHint") && home.DisplayDetails.Visibility == Visibility.Visible &&
+                    !home.DisplayDetails.IsExpanded, "ready instructions before display details");
+                home.DisplayDetails.IsExpanded = true;
                 Layout(home, "measured", true);
+                home.DisplayDetails.IsExpanded = false;
                 status["resizing"] = true;
                 home.Display(state, status);
                 Check(home.SignOut.IsEnabled && !home.Modes.IsEnabled &&
                     home.CopySkill.Visibility == Visibility.Collapsed && home.ResizeCanvas.IsEnabled &&
                     (string)home.ResizeCanvas.Content == L.Get("MeasureAgain") &&
-                    home.HeroDetail.Text == L.Get("Measuring"), "measurement gate");
+                    home.DisplayDetails.Visibility == Visibility.Collapsed && home.HeroDetail.Text == L.Get("Measuring"), "measurement gate");
                 Layout(home, "measuring", true);
                 status.Remove("resizing");
                 var lost = state.DeepClone().AsObject();
@@ -473,7 +500,9 @@ static class UiReview
                 home.ShowFrame("task2", frame);
                 Check(home.FrameImage.Source == null && home.TakeButton.IsEnabled && !home.EndButton.IsEnabled &&
                     (string)home.TakeButton.Content == L.Get("PauseAndTake") && home.PauseButton.IsEnabled, "busy and stale preview");
-                Check(home.PreviewHint.Text == L.Get("WaitingForIdle"), "busy preview feedback");
+                Check(home.PreviewHint.Text == L.Get("WaitingPreview"), "busy preview loading");
+                home.ShowFrame("task3", frame);
+                Check(home.FrameImage.Source == frame && home.PreviewHint.Visibility == Visibility.Collapsed, "live busy preview");
                 Layout(home, "busy", true);
                 var calls = new List<string>();
                 status["ok"] = true;
@@ -553,6 +582,9 @@ static class UiReview
                     "sample", 1, 1700000000000, frame, null, null);
                 home.ShowFrame("task1", frame, still, unchanged: true);
                 string stableDetail = home.TaskDetail.Text;
+                home.ShowFrame("task1", frame, still with { Version = still.Version + 1 });
+                home.ShowFrame("task1", frame, still with { Key = "task2" });
+                Check(home.TaskDetail.Text == stableDetail, "reject late version and wrong task");
                 Check(stableDetail.Contains(L.Get("Still")) && stableDetail.Contains(Manager.At(still)), "still frame time");
                 for (int tick = 0; tick < 5; tick++)
                 {
@@ -560,12 +592,19 @@ static class UiReview
                     Check(home.TaskDetail.Text == stableDetail && home.FrameImage.Source == frame, "stable between polls");
                     home.ShowFrame("task1", frame, still, unchanged: true);
                 }
+                status["rotation"] = true;
+                status["activeKey"] = "task1";
                 tasks[0]!["busy"] = true;
                 home.Display(state, status);
-                Check(home.FrameImage.Source == frame && home.TaskDetail.Text.Contains(L.Get("FramePaused")), "stale frame marked");
+                Check(home.FrameImage.Source == frame, "retained busy frame");
+                home.ChooseTask("task1");
+                Check(home.PendingDesktop == null, "active busy task must not request another desktop switch");
+                home.ShowFrame("task1", frame, still);
+                Check(home.TaskDetail.Text.Contains(L.Get("ReadOnly")), "active rotation preview");
+                status["rotation"] = false;
                 tasks[0]!["busy"] = false;
                 home.Display(state, status);
-                Check(home.TaskDetail.Text.Contains(L.Get("FramePaused")), "wait for fresh frame");
+                Check(home.TaskDetail.Text.Contains(L.Get("ReadOnly")), "retain frame status");
                 home.ShowFrame("task1", frame);
                 Check(home.TaskDetail.Text.Contains(L.Get("ReadOnly")), "resume after busy");
                 home.Tasks.SelectedIndex = 1;

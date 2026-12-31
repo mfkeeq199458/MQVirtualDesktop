@@ -7,6 +7,7 @@ namespace MQVirtualDesktop;
 static class LayerClipboard
 {
     static readonly Lock Gate = new();
+    internal static volatile bool CleanupConflict;
     static readonly string[] Formats = [DataFormats.UnicodeText, DataFormats.Rtf, DataFormats.Html, DataFormats.FileDrop, DataFormats.Bitmap];
 
     static void Replace(Layer layer, IDataObject data, bool dirty, uint? sequence)
@@ -35,9 +36,11 @@ static class LayerClipboard
 
     // 持有输入权时调用。延迟提供数据的进程一旦退出，Windows 会撤销其所有者身份并改变序号。
     // 在同一次 OpenClipboard 内先核实原版本和作业，结束成功后才清空。其他写入者无法在中间取得剪贴板。
-    public static bool EndOwner(Layer layer, int generation, Func<bool> terminate)
+    public static bool EndOwner(Layer layer, int generation, Func<bool> terminate, bool immediate = false)
     {
-        lock (Gate)
+        // 强制结束不排队等待剪贴板，但能核实归属时仍在同一次打开内清理。
+        if (!Gate.TryEnter(immediate ? 0 : Timeout.Infinite)) return terminate();
+        try
         {
             if (layer.ClipboardSequence is not uint sequence || sequence == 0 || !OpenClipboard(0))
                 return terminate();
@@ -53,6 +56,7 @@ static class LayerClipboard
             }
             finally { CloseClipboard(); }
         }
+        finally { Gate.Exit(); }
     }
 
     // 只在释放最后一次输入权的任务时清除其已核实的版本，外部改写、占用或失联时不强制清空。
@@ -63,11 +67,22 @@ static class LayerClipboard
             if (active != layer) return;
             try
             {
-                SessionLink.Require(generation);
-                if (layer.ClipboardSequence is uint sequence && sequence == GetClipboardSequenceNumber() && !IsEmpty())
-                    Publish(new DataObject(), sequence);
+                for (int attempt = 0; ; attempt++)
+                {
+                    SessionLink.Require(generation);
+                    if (IsEmpty()) break;
+                    try
+                    {
+                        if (layer.ClipboardSequence is not uint sequence || sequence == 0 || sequence != GetClipboardSequenceNumber())
+                            throw new IOException(L.Get("ClipboardBusy"));
+                        Publish(new DataObject(), sequence);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 3) { Thread.Sleep(25); }
+                }
+                CleanupConflict = false;
             }
-            catch (Exception) { layer.ClipboardConflict = true; }
+            catch (Exception) { CleanupConflict = layer.ClipboardConflict = true; }
             finally { active = null; }
         }
     }
@@ -233,6 +248,7 @@ static class LayerClipboard
                 if (active == null && !IsEmpty()) throw new IOException(L.Get("ClipboardBusy"));
                 next.ClipboardSequence = Publish(next.Clipboard, before);
                 next.ClipboardDirty = next.ClipboardConflict = false;
+                CleanupConflict = false;
                 active = next;
             }
             catch (Exception ex)

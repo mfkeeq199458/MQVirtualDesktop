@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace MQVirtualDesktop;
 
-// 客户端在登录前检查目标，代理在创建进程前独立复查。
+// 管理器的快捷启动和自启动记录。MCP 显式启动不依赖这些记录。
 internal static partial class AllowedApps
 {
     internal sealed partial record Item(string Exe, string Hash, bool Auto = false);
@@ -71,36 +73,75 @@ static class LaunchTarget
         throw new ArgumentException(L.Get("InvalidFolder"));
     }
 
-    internal static void Validate(string exe, string? args)
+    internal static void Validate(string exe)
+    {
+        using var file = OpenValidated(exe);
+    }
+
+    // 创建进程时保持文件只读打开，避免校验后被改写。
+    internal static FileStream OpenValidated(string exe) => OpenValidated(exe, out _);
+
+    internal static FileStream OpenValidated(string exe, out bool console)
     {
         // 在任何文件读取前排除 UNC、设备路径和映射网络盘。
         var root = Path.GetPathRoot(exe);
         if (!Path.IsPathFullyQualified(exe) || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
-            exe.Contains('"') || HasProfileArgument(args) || root is not { Length: 3 } ||
+            exe.Contains('"') || root is not { Length: 3 } ||
             !char.IsAsciiLetter(root[0]) || root[1] != ':' ||
             new DriveInfo(root).DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram or DriveType.CDRom) ||
-            !File.Exists(exe))
-            throw new ArgumentException(L.Get("InvalidExe"));
-        if (!IsGuiProgram(exe)) throw new ArgumentException(L.Get("GuiOnly"));
+            exe.AsSpan(2).Contains(':')) throw new ArgumentException(L.Get("InvalidExe"));
+        try
+        {
+            Local(Path.GetDirectoryName(exe.Replace('/', '\\'))!);
+            if ((File.GetAttributes(exe) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+                throw new ArgumentException();
+            var file = File.OpenRead(exe);
+            try
+            {
+                using (var reader = new PEReader(file, PEStreamOptions.LeaveOpen))
+                {
+                    var headers = reader.PEHeaders;
+                    if (headers.IsDll || !headers.IsExe || headers.PEHeader?.Subsystem is not (Subsystem.WindowsGui or Subsystem.WindowsCui))
+                        throw new BadImageFormatException();
+                    console = headers.PEHeader.Subsystem == Subsystem.WindowsCui;
+                }
+                file.Position = 0; // 自启动校验必须散列完整文件。
+                return file;
+            }
+            catch { file.Dispose(); throw; }
+        }
+        catch (Exception ex) when (ex is BadImageFormatException or ArgumentException or FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new ArgumentException(L.Get("InvalidExe"), ex);
+        }
     }
 
     internal static bool HasProfileArgument(string? args)
     {
-        var plain = (args ?? "").Replace("\"", "", StringComparison.Ordinal);
-        return System.Text.RegularExpressions.Regex.IsMatch(plain, @"(?:^|\s)(?:--?|/)user-data-dir(?:[=:\s]|$)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-    }
-
-    /// <summary>只接受能确认是 Windows GUI 子系统的程序。文件损坏或读取失败时拒绝启动。</summary>
-    internal static bool IsGuiProgram(string exe)
-    {
+        if (string.IsNullOrWhiteSpace(args)) return false;
+        // argv[0] 的引号规则与后续参数不同，补上程序名后按 Windows 规则拆分。
+        nint argv = CommandLineToArgvW("app.exe " + args, out int count);
+        if (argv == 0) throw new ArgumentException(L.Get("InvalidToolArgs"));
         try
         {
-            using var file = File.OpenRead(exe);
-            using var reader = new System.Reflection.PortableExecutable.PEReader(file);
-            return reader.PEHeaders.PEHeader?.Subsystem == System.Reflection.PortableExecutable.Subsystem.WindowsGui &&
-                !reader.PEHeaders.IsDll;
+            bool found = false;
+            for (int i = 1; i < count; i++)
+            {
+                string arg = Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv, i * IntPtr.Size))!;
+                if (arg == "--") break;
+                var match = System.Text.RegularExpressions.Regex.Match(arg, @"\A(?:--?|/)user-data-dir(?=[=:]|\z)",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                if (!match.Success) continue;
+                if (arg.Length <= match.Length || arg[match.Length] != '=' || string.IsNullOrWhiteSpace(arg[(match.Length + 1)..]))
+                    throw new ArgumentException(L.Get("InvalidToolArgs"));
+                found = true;
+            }
+            return found;
         }
-        catch { return false; }
+        finally { LocalFree(argv); }
     }
+
+    [DllImport("shell32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    static extern nint CommandLineToArgvW(string command, out int count);
+    [DllImport("kernel32.dll")] static extern nint LocalFree(nint memory);
 }

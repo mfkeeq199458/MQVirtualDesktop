@@ -151,9 +151,9 @@ static class Input
     [DllImport("imm32.dll")] static extern uint ImmGetCandidateListCountW(nint context, out uint lists);
     [DllImport("user32.dll")] static extern nint GetKeyboardLayout(uint thread);
 
-    public static nint CheckIme(nint focus)
+    public static nint CheckIme(nint focus, uint? consoleThread = null)
     {
-        uint thread = GetWindowThreadProcessId(focus, out _);
+        uint thread = consoleThread ?? GetWindowThreadProcessId(focus, out _);
         var layout = thread == 0 ? 0 : GetKeyboardLayout(thread);
         if (layout == 0) throw new InvalidOperationException(L.Get("ImeBusy"));
         var context = ImmGetContext(focus);

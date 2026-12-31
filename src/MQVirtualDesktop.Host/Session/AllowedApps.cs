@@ -18,7 +18,7 @@ internal static partial class AllowedApps
             {
                 try
                 {
-                    LaunchTarget.Validate(Exe, null);
+                    LaunchTarget.Validate(Exe);
                     using var icon = Icon.ExtractAssociatedIcon(Exe);
                     return icon == null ? null : System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle,
                         System.Windows.Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromWidthAndHeight(20, 20));
@@ -44,20 +44,19 @@ internal static partial class AllowedApps
 
     internal static Item Inspect(string exe)
     {
-        LaunchTarget.Validate(exe, null);
-        using var file = File.OpenRead(exe);
+        using var file = LaunchTarget.OpenValidated(exe);
         return new(exe, Convert.ToHexString(SHA256.HashData(file)));
     }
 
-    internal static FileStream Verify(Item item, bool checkChild)
+    internal static FileStream VerifyAuto(Item item)
     {
-        LaunchTarget.Validate(item.Exe, null);
-        var file = File.OpenRead(item.Exe);
+        if (!item.Auto) throw new InvalidOperationException(L.Get("AppChanged"));
+        var file = LaunchTarget.OpenValidated(item.Exe);
         try
         {
             CheckHash(item, file);
             string name = Path.GetFileNameWithoutExtension(item.Exe);
-            if (Running(name, SessionLink.Parent) || checkChild && Running(name, SessionLink.Session))
+            if (Running(name, SessionLink.Parent) || Running(name, SessionLink.Session))
             {
                 SessionLog.Write("app-already-running", SessionLink.Session, name);
                 throw new InvalidOperationException(L.Get("AppRunning"));
@@ -74,35 +73,43 @@ internal static partial class AllowedApps
         finally { foreach (var p in list) p.Dispose(); }
     }
 
-    // 管理器只传递登记项的身份。始终在已核实的子会话代理中直接启动，不解析命令行。
+    // 只有登录自启动读取名单。手动启动与 MCP 同样按当前路径打开。
+    internal static FileStream OpenForStart(string exe, bool auto, string? hash)
+    {
+        if (!auto) return LaunchTarget.OpenValidated(exe);
+        var item = Registered(exe);
+        if (item.Hash != hash) throw new InvalidOperationException(L.Get("AppChanged"));
+        return VerifyAuto(item);
+    }
+
     internal static JsonObject Start(JsonObject request, int generation)
     {
         using var self = Process.GetCurrentProcess();
         if (Common.Testing || self.SessionId != SessionLink.Session || self.SessionId == SessionLink.Parent ||
             !LocalSession.Unlocked(SessionLink.Parent)) throw new InvalidOperationException(L.Get("Unavailable"));
-        var item = Registered((string?)request["exe"] ?? "");
+        var exe = (string?)request["exe"] ?? "";
         bool auto = (bool?)request["auto"] == true;
-        if (item.Hash != (string?)request["hash"] || auto && !item.Auto)
-            throw new InvalidOperationException(L.Get("AppChanged"));
-        using var file = Verify(item, true);
-        string name = Path.GetFileNameWithoutExtension(item.Exe);
+        using var file = OpenForStart(exe, auto, (string?)request["hash"]);
+        exe = file.Name;
+        string name = Path.GetFileNameWithoutExtension(exe);
         SessionLink.Require(generation);
         return Layers.StartAllowed<JsonObject>(auto, () =>
         {
             SessionLink.Require(generation);
-            if (!LocalSession.Unlocked(SessionLink.Parent) || Running(name, SessionLink.Parent) || Running(name, self.SessionId))
+            if (!LocalSession.Unlocked(SessionLink.Parent)) throw new InvalidOperationException(L.Get("Unavailable"));
+            if (auto && (Running(name, SessionLink.Parent) || Running(name, self.SessionId)))
                 throw new InvalidOperationException(L.Get("AppRunning"));
-            using var child = Process.Start(new ProcessStartInfo(item.Exe)
+            using var child = Process.Start(new ProcessStartInfo(exe)
             {
-                UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(item.Exe)!
+                UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)!
             }) ?? throw new InvalidOperationException(L.Get("CreateFailed"));
             SessionLog.Write(auto ? "allowed-auto" : "allowed-manual", self.SessionId, name, child.Id);
             return new() { ["pid"] = child.Id };
         });
     }
 
-    internal static JsonObject Launch(AgentClient client, Item item, bool auto) =>
-        client.Call(new() { ["op"] = "allowed_app", ["exe"] = item.Exe, ["hash"] = item.Hash, ["auto"] = auto },
+    internal static JsonObject Launch(AgentClient client, string exe, string? autoHash = null) =>
+        client.Call(new() { ["op"] = "allowed_app", ["exe"] = exe, ["hash"] = autoHash, ["auto"] = autoHash != null },
             responseTimeoutMs: 5000);
 
     internal static void AutoStart(string launch, int generation, int child)
@@ -111,7 +118,7 @@ internal static partial class AllowedApps
         {
             using var client = new AgentClient(launch, generation);
             foreach (var item in Read().Where(i => i.Auto))
-                if ((bool?)Launch(client, item, true)["ok"] != true)
+                if ((bool?)Launch(client, item.Exe, item.Hash)["ok"] != true)
                     SessionLog.Write("auto-skipped", child, Path.GetFileName(item.Exe));
         }
         catch { SessionLog.Write("auto-failed", child); }

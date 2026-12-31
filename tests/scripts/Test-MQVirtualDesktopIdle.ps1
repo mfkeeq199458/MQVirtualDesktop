@@ -37,7 +37,7 @@ if ($empty -and $processes.Count -and !($processes | Where-Object ProcessName -e
         if ($client.SessionId -ne $currentSession -or !$client.Path) { continue }
         $entry = Get-CimInstance Win32_Process -Filter "ProcessId=$($client.Id) AND Name='MQVirtualDesktop.exe'"
         if (!$entry -or $entry.ExecutablePath -ne $client.Path -or
-            $entry.CommandLine -cne ('"' + $client.Path + '" mcp --codex')) { continue }
+            $entry.CommandLine -cne ('"' + $client.Path + '" mcp')) { continue }
         $parent = Get-Process -Id $entry.ParentProcessId -ErrorAction SilentlyContinue
         if ($parent -and $parent.ProcessName -eq 'codex' -and $parent.SessionId -eq $currentSession -and
             $parent.StartTime -le $client.StartTime -and !$client.HasExited) { $mcpClients++ }

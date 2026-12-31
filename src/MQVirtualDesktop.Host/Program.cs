@@ -14,7 +14,8 @@ static class Program
         SetProcessDpiAwarenessContext(new IntPtr(-4));
 
         Application.EnableVisualStyles();
-        if (args is ["mcp-host"])
+        bool mcpHost = args is ["mcp-host"];
+        if (mcpHost)
         {
             var options = DesktopOptions.Read() ?? new();
             args = options.Rotation && VirtualWorkspace.Supported
@@ -39,7 +40,7 @@ static class Program
                 application.Run(manager);
                 return 0;
             case "worker": return AutomationWorker.Run();
-            case "reader": return ReadWorker.Run();
+            case "reader": return ReadWorker.Run(args is [_, "--preview"]);
             case "folder-view" when args is [_, var instanceId, var task, var folder]:
                 return FolderWindow.Run(instanceId, task, folder);
             case "desktop-probe" when args is [_, var launch]: return DesktopProbe.Run(launch);
@@ -94,7 +95,7 @@ static class Program
                         using var host = new HostForm(canvas.Width, canvas.Height,
                             Common.Testing ? null : args.ElementAtOrDefault(1), startupMode == AgentStartup.StartupMode.Skip,
                             startupMode == AgentStartup.StartupMode.Select, args.Contains("--targeted-once"),
-                            args.FirstOrDefault(a => a is "--cancel-ready" or "--cancel-submitted"));
+                            args.FirstOrDefault(a => a is "--cancel-ready" or "--cancel-submitted"), mcpHost: mcpHost);
                         Application.Run(host);
                     }
                     finally { seat.ReleaseMutex(); }

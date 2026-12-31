@@ -147,7 +147,7 @@ sealed class TestRun : IDisposable
         return DesktopClient.Call(c, q, true);
     }
 
-    string TrackFixture(int pid)
+    internal string TrackFixture(int pid)
     {
         if (pid <= 0) throw new InvalidOperationException(L.Get("TestUnowned"));
         string id = pid.ToString(CultureInfo.InvariantCulture);

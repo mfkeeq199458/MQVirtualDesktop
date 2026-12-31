@@ -11,14 +11,14 @@ description: 在用户指定的 MQ虚拟桌面的 Windows 后台区域中操作�
 
 - `HostMissing` 表示子会话仍在但宿主已不可用。不要循环重试登录，也不要把仍在运行的其他会话当成本次任务。
 
-- `launch` 会在登录前检查目录或应用登记。遇到目标路径错误时先核对路径，无需启动或重启桌面。短目录名可能展开成长路径，用 `inspect(document=true)` 核对位置。
+- `launch` 会在登录前检查目录或本地程序路径。遇到目标路径错误时先核对路径，无需启动或重启桌面。短目录名可能展开成长路径，用 `inspect(document=true)` 核对位置。
 
 - 工作区校验失败后，先查 `capabilities` 的 `paused`、`required`、`recoveryReason` 和操作回执。未暂停时按提示调用 `list_windows`，核实原进程并用新窗口引用执行 `inspect`，成功后继续。短暂冲突可稍候重查，持续异常报告原因。不要重放已提交或结果不明的动作。人工暂停和隐私接管须等待交还。
 
 - 用户明确指定要浏览的本地文件夹时，单独传 `launch` 的 `folder` 绝对路径，省略 `command` 和 `args`。只在起始目录及其本地子目录内浏览。需要核对时用最新窗口引用执行 `inspect(document=true)`，读取 `document.location`、`document.selectedCount`。不要接管转交给系统外壳的窗口。
-- 首次用 `launch` 启动用户同意且已在“应用”登记的本地 GUI 程序，传入完整的 exe 路径。不要传任务标识、窗口句柄、凭据或自选浏览器资料目录。检查 `windowState`。启动器可能先退出，用 `wait_window` 等待本任务的 `appeared` 或 `responsive`，不要因超时再启动。单实例转交、无所属窗口或归属冲突时停下核实。
+- 首次用 `launch` 启动用户同意的本地程序，传入完整的 exe 路径。不要传任务标识、窗口句柄、或凭据。检查 `windowState`。启动器可能先退出，用 `wait_window` 等待本任务的 `appeared` 或 `responsive`，不要因超时再启动。单实例转交、无所属窗口或归属冲突时停下核实。
 - `list_windows` 只列本任务窗口。可按 `pid` 或 `query` 筛选，有 `nextOffset` 时保持条件并传入 `offset`。翻页、重新列窗或重新搜索窗口后换用新引用，留意 `expiresInMs`。仅在等待原实例关闭时用 `wait_window` 的 `window` 和 `state="closed"`，不能同时给 `pid` 或 `query`。
-- 对话归属由 MCP 客户端管理，不要自行传入所有者或会话标识。进程退出且无稳定对话标识时，请用户在管理器接管或结束保留任务，不要尝试接管其他任务。
+- 对话归属由 MCP 客户端管理，不要自行传入所有者或会话标识。进程退出且无稳定对话标识时无法接续。需要释放测试资源时先 `list_tasks`，核对应用、槽位、断线状态和历史 `launchPids`。人工接管或隐私保护时由用户在管理器确认。仅在 `canEnd=true` 且获准丢弃目标任务时，用返回的 `taskId` 调用 `force_end_task`，会丢失未保存内容。`cleanupPending=true` 时重新列出核实，不能用 PID、槽位或猜测的 ID。不要结束无关任务。
 - 有稳定标识时，断线后恢复原对话。并行扩容、解除暂停、接管交还或重连后，先 `list_windows` 再用新引用 `inspect` 核实上次结果。等待和截图不能解锁写入。若返回 `required="launch"`，先确认是否需要重新启动，启动后再列窗检查。禁止绕过暂停、代用户交还或注销。
 
 ## 看清目标再操作

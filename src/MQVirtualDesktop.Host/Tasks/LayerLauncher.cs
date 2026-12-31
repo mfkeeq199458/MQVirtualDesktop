@@ -22,13 +22,12 @@ static class LayerLauncher
         return ready ? "responsive" : "appeared";
     }
 
-    public static (int Pid, string? Note, string State, uint? Active) Launch(Layer layer, string exe, string args, Action guard, bool folderView = false)
+    public static (int Pid, string? Note, string State, uint? Active) Launch(Layer layer, string exe, string args, Action guard, Action<int>? launched)
     {
         // 申请区域到执行之间文件可能已变化，启动前再次核对。
-        LaunchTarget.Validate(exe, args);
+        using var verified = LaunchTarget.OpenValidated(exe, out bool console);
         var name = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
-        using var verified = Common.Testing || folderView ? null : AllowedApps.Verify(AllowedApps.Registered(exe), false);
-        if (name is "chrome" or "msedge" or "brave" or "chromium" or "vivaldi" || IsElectron(exe))
+        if ((name is "chrome" or "msedge" or "brave" or "chromium" or "vivaldi" || IsElectron(exe)) && !LaunchTarget.HasProfileArgument(args))
             args = ProfileArguments(name, layer.Key,
                 Common.Testing ? TestSamples.Root(SessionLink.LaunchId) : Common.DataDir, args);
 
@@ -39,22 +38,39 @@ static class LayerLauncher
             dwX = layer.Tile.X + 40, dwY = layer.Tile.Y + 40, dwFlags = 0x4 // STARTF_USEPOSITION
         };
         var commandLine = new StringBuilder($"\"{exe}\" {args}".TrimEnd());
+        // 默认终端可能把窗口转交给作业外的 Windows Terminal。先将系统控制台宿主加入作业，
+        // 再由它直接创建目标进程，保留原参数且不经过命令解释器。
+        var application = exe;
+        if (console && !name.Equals("conhost", StringComparison.OrdinalIgnoreCase))
+        {
+            application = Path.Combine(Environment.SystemDirectory, "conhost.exe");
+            commandLine.Insert(0, $"\"{application}\" ");
+        }
         guard();
-        if (verified != null && (!LocalSession.Unlocked(SessionLink.Parent) || AllowedApps.Running(name, SessionLink.Parent)))
-            throw new InvalidOperationException(L.Get("AppRunning"));
+        if (!Common.Testing && !LocalSession.Unlocked(SessionLink.Parent))
+            throw new InvalidOperationException(L.Get("Unavailable"));
         layer.Actions.Sending();
-        if (!CreateProcess(exe, commandLine, 0, 0, false, CreateSuspended | CreateNewConsole, 0, null, ref si, out var pi))
+        if (!CreateProcess(application, commandLine, 0, 0, false, CreateSuspended | CreateNewConsole, 0, null, ref si, out var pi))
             throw new InvalidOperationException(L.Format("LaunchFailed", Path.GetFileName(exe), Marshal.GetLastWin32Error()));
 
-        layer.ProcessCreated = true;
         try
         {
-            if (!AssignProcessToJobObject(layer.Job, pi.hProcess) || ResumeThread(pi.hThread) == uint.MaxValue)
+            try
+            {
+                if (!AssignProcessToJobObject(layer.Job, pi.hProcess)) throw new InvalidOperationException(L.Get("JobBindFailed"));
+                // 创建期间可能已强制结束。先加入作业，再检查许可，不能恢复已撤销的启动。
+                guard();
+                if (ResumeThread(pi.hThread) == uint.MaxValue) throw new InvalidOperationException(L.Get("JobBindFailed"));
+            }
+            catch
             {
                 TerminateProcess(pi.hProcess, 1);
-                throw new InvalidOperationException(L.Get("JobBindFailed"));
+                if (WaitForSingleObject(pi.hProcess, 1000) != 0) layer.ProcessCreated = true;
+                throw;
             }
 
+            layer.ProcessCreated = true;
+            launched?.Invoke(pi.dwProcessId);
             layer.Actions.Acknowledged();
             // 等待主窗口取代启动画面。只调整本任务的 Z 序，等真正取得输入权再切换焦点。
             long start = Environment.TickCount64, until = start + 6000;

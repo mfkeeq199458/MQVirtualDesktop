@@ -78,16 +78,19 @@ def plan():
         print(f"version={version}", file=output)
 
 
+def version_notes(version):
+    text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+    sections = re.split(r"^## ", text, flags=re.MULTILINE)[1:]
+    matches = [s.partition("\n")[2].strip() for s in sections if s.partition("\n")[0].strip() == version]
+    check(len(matches) == 1 and matches[0], f"Missing or duplicate release notes for {version}")
+    return matches[0]
+
+
 def notes(version, previous):
     last = previous or latest_stable()
-    log = run("git", "log", "--no-merges", "--format=%h", "-15", f"{last}..{sha}" if last else sha)
     compare = f"[完整对比 / Compare]({url}/compare/{last}...{sha}) · " if last else ""
-    changes = []
-    for commit in log.splitlines():
-        subject = run("git", "show", "-s", "--format=%s", commit).replace(chr(96), "'")
-        changes.append(f"- [{commit}]({url}/commit/{commit}) {chr(96)}{subject}{chr(96)}")
     suffix = "正式版 / Stable" if stable else "每夜预览版 / Nightly preview"
-    summary = "\n".join(changes) or "同一提交重新构建 / Rebuilt from the same commit."
+    summary = version_notes(version) if stable else "预览版功能可能继续调整。 / Preview features may change."
     return f"""**{suffix} · {version}**
 
 Windows x64 · .NET 10 Desktop Runtime 已内置 / included
@@ -95,12 +98,11 @@ Windows x64 · .NET 10 Desktop Runtime 已内置 / included
 - 下载 MQVirtualDesktop-{version}-win-x64.zip，完整解压后运行 MQVirtualDesktop.Host.exe。请先保存主桌面的工作。子会话共享账户和文件，远控可能断开。
 - Extract the complete Windows ZIP and run MQVirtualDesktop.Host.exe. Save your work first. Sessions share the account and files, and remote access may disconnect.
 - 需要 Windows 子会话和本机 RDP ActiveX / Requires Windows child sessions and local RDP ActiveX.
-- [中文说明]({url}/blob/{sha}/docs/使用说明.md) · [English guide]({url}/blob/{sha}/docs/Guide.md) · [MIT + NO CLAUDE]({url}/blob/{sha}/LICENSE)
+- [中文说明]({url}/blob/{sha}/使用说明.md) · [English guide]({url}/blob/{sha}/UserGuide.md) · [MIT + NO CLAUDE]({url}/blob/{sha}/LICENSE)
 
-### 变更 / Changes
 {summary}
 
-{compare}[构建 / Build]({url}/actions/runs/{env['GITHUB_RUN_ID']})
+[历次版本更新 / Release notes]({url}/blob/{sha}/CHANGELOG.md) · {compare}[构建 / Build]({url}/actions/runs/{env['GITHUB_RUN_ID']})
 
 请根据附件中的 SHA256 清单校验两个压缩包。 / Check both archives against the attached SHA256 manifest.
 <!-- build:{sha} -->"""

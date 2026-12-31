@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace MQVirtualDesktop;
 
-/// <summary>每个任务一个只读 MTA 工作进程。请求与回应按编号配对；任何失步、超时或取消都回收原进程。</summary>
+/// <summary>每个实例一个只读 MTA 工作进程。请求与回应按编号配对；任何失步、超时或取消都回收原进程。</summary>
 sealed class ReadWorker : IDisposable
 {
     const int LifetimeRequests = 200, IdleMs = 60000;
@@ -18,7 +18,13 @@ sealed class ReadWorker : IDisposable
     bool disposed;
     public int Starts { get; private set; }
 
-    public ReadWorker() => timer = new(_ => RetireIdle());
+    readonly bool previewOnly;
+    const int PreviewRequests = 3600;
+    public ReadWorker(bool previewOnly = false)
+    {
+        this.previewOnly = previewOnly;
+        timer = new(_ => RetireIdle());
+    }
     public void Reset()
     {
         Interlocked.Increment(ref generation);
@@ -89,12 +95,12 @@ sealed class ReadWorker : IDisposable
             try
             {
                 Guard();
-                bool warm = process is { HasExited: false } && sequence < LifetimeRequests && workerGeneration == id &&
+                bool warm = process is { HasExited: false } && sequence < (previewOnly ? PreviewRequests : LifetimeRequests) && workerGeneration == id &&
                     Environment.TickCount64 - lastUse < IdleMs;
                 if (!warm)
                 {
                     Stop();
-                    process = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "reader")
+                    process = Process.Start(new ProcessStartInfo(Application.ExecutablePath, previewOnly ? "reader --preview" : "reader")
                     {
                         UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
                         StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
@@ -137,7 +143,7 @@ sealed class ReadWorker : IDisposable
     }
 
     // 读取端没有 ready/apply 分支，即使收到伪造的 action 也不会走写路径。
-    public static int Run()
+    public static int Run(bool previewOnly = false)
     {
         if (!Agent.InAgentSession() || !Console.IsInputRedirected || !Console.IsOutputRedirected) return 2;
         var thread = new Thread(() =>
@@ -148,7 +154,7 @@ sealed class ReadWorker : IDisposable
                 using var input = Console.OpenStandardInput();
                 var requests = new WorkerReply(input);
                 string? key = null;
-                for (int expected = 1; expected <= LifetimeRequests; expected++)
+                for (int expected = 1; expected <= (previewOnly ? PreviewRequests : LifetimeRequests); expected++)
                 {
                     var line = requests.Read(WorkerReply.RequestLimit, default);
                     if (line == null) break;
@@ -158,6 +164,7 @@ sealed class ReadWorker : IDisposable
                     if ((key ??= target.Key) != target.Key) break;
                     Console.WriteLine("read " + expected);
                     var q = job["request"]!.AsObject();
+                    if (previewOnly && (bool?)q["_safety"] != true) break;
                     var result = (bool?)q["_safety"] == true ? SensitivePolicy.Probe(target, (bool?)q["typing"] == true) :
                         (bool?)q["_focus"] == true ? SensitivePolicy.FocusIdentity(target, manual: true) :
                         Common.Testing && (bool?)q["_testWpsIdle"] == true ? DocumentExcerpt.TestWpsIdle(target) :

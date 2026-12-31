@@ -15,26 +15,40 @@ $target = [IO.Path]::TrimEndingDirectorySeparator($ExecutionContext.SessionState
 if ($Backup) { $Backup = [IO.Path]::TrimEndingDirectorySeparator($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Backup)) }
 if ($Action -in 'Upgrade','Restore' -and !$Backup) { throw ($zh ? "请使用 -Backup 指定备份目录。" : 'Specify -Backup') }
 
-# 只操作完整、未改动的发布目录。拒绝额外文件、链接、子目录和相对路径条目。
+# 新版只允许 images 下的指定配图。旧版仍按原有的单层清单核验。
 function Confirm-MQPackage([string] $Folder) {
     $item = Get-Item -LiteralPath $Folder -Force
     $files = @(Get-ChildItem -LiteralPath $Folder -Force)
-    if (!$item.PSIsContainer -or $item.LinkType -or ($files | Where-Object { $_.PSIsContainer -or $_.LinkType })) {
+    if (!$item.PSIsContainer -or $item.LinkType -or ($files | Where-Object { $_.LinkType -or ($_.PSIsContainer -and $_.Name -cne 'images') })) {
         throw ($zh ? "安装目录不安全，发现链接或子目录 $Folder" : "Unsafe package directory $Folder")
     }
     $product = 'MQVirtualDesktop'
     $required = @("$product.exe", "$product.Host.exe", "$product.dll", "$product.Host.dll",
         "$product.deps.json", "$product.Host.deps.json", "$product.runtimeconfig.json", "$product.Host.runtimeconfig.json",
-        "$product-skill.zip", "Setup-$product.ps1", "$product-Guide.md", "$($product)使用说明.md")
+        "$product-skill.zip", "Setup-$product.ps1")
+    if ('images' -cin $files.Name) {
+        $images = Get-Item -LiteralPath (Join-Path $Folder 'images') -Force
+        $pictures = @(Get-ChildItem -LiteralPath $images.FullName -Force)
+        if (!$images.PSIsContainer -or $images.LinkType -or ($pictures | Where-Object { $_.PSIsContainer -or $_.LinkType })) {
+            throw ($zh ? "配图目录不安全。" : 'Unsafe image directory')
+        }
+        $files = @($files | Where-Object { !$_.PSIsContainer }) + $pictures
+        $required += @('使用说明.md','UserGuide.md','版本更新.md','images/fullscreen-zh.jpg',
+            'images/zoom-zh.jpg','images/pan-zh.jpg','images/multiwindow-zh.jpg')
+    } else {
+        $required += @("$product-Guide.md", "$($product)使用说明.md")
+        if ('版本更新.md' -cin $files.Name) { $required += '版本更新.md' }
+    }
+    $paths = @($files | ForEach-Object { [IO.Path]::GetRelativePath($item.FullName, $_.FullName).Replace('\','/') })
     # 旧版备份中的附加文件存在时仍须逐项核验。
     if ("$($product)验收记录.md" -cin $files.Name) { $required += "$($product)验收记录.md" }
     if ('注销桌面.cmd' -cin $files.Name) { $required += '注销桌面.cmd' }
     if ('LICENSE' -cin $files.Name) { $required += 'LICENSE' }
     $names = @('SHA256SUMS.txt')
     foreach ($line in Get-Content -LiteralPath (Join-Path $Folder 'SHA256SUMS.txt') -Encoding utf8) {
-        if ($line -notmatch '^([A-Fa-f0-9]{64})  ([\w.-]+)$') { throw ($zh ? "文件校验清单无效。" : 'Invalid manifest') }
+        if ($line -notmatch '^([A-Fa-f0-9]{64})  ((?:images/)?[\w.-]+)$') { throw ($zh ? "文件校验清单无效。" : 'Invalid manifest') }
         $hash, $name = $Matches[1], $Matches[2]
-        if ($name -cnotin $required -or $name -in $names -or $name -cnotin $files.Name -or
+        if ($name -cnotin $required -or $name -in $names -or $name -cnotin $paths -or
             (Get-FileHash -LiteralPath (Join-Path $Folder $name)).Hash -ne $hash) { throw ($zh ? "文件缺失、内容已修改或名称不符 $name" : "Modified file $name") }
         $names += $name
     }
@@ -52,7 +66,13 @@ function Copy-MQPackage([string] $Source, [string] $Destination) {
     if ($Destination.StartsWith(([IO.Path]::TrimEndingDirectorySeparator($Source) + [IO.Path]::DirectorySeparatorChar),
         [StringComparison]::OrdinalIgnoreCase)) { throw ($zh ? "目标目录不能位于源目录内。" : 'Choose a destination outside the source package') }
     New-Item -ItemType Directory -Path $Destination | Out-Null
-    foreach ($file in $files) { Copy-Item -LiteralPath $file.FullName -Destination $Destination }
+    if (Test-Path -LiteralPath (Join-Path $Source 'images') -PathType Container) {
+        New-Item -ItemType Directory -Path (Join-Path $Destination 'images') | Out-Null
+    }
+    foreach ($file in $files) {
+        $relative = [IO.Path]::GetRelativePath($Source, $file.FullName)
+        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $Destination $relative)
+    }
     $null = Confirm-MQPackage $Destination
 }
 
@@ -99,4 +119,7 @@ try {
     }
     foreach ($file in $installed) { Remove-Item -LiteralPath $file.FullName }
 } finally { foreach ($handle in $handles) { $handle.Dispose() } }
+if (Test-Path -LiteralPath (Join-Path $target 'images') -PathType Container) {
+    [IO.Directory]::Delete((Join-Path $target 'images'), $false)
+}
 [IO.Directory]::Delete($target, $false)

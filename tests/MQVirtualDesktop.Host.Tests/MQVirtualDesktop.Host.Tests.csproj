@@ -6,6 +6,7 @@
   <ItemGroup>
     <Using Include="System.IO" />
     <Compile Include="../../src/MQVirtualDesktop.Client/Protocol/AgentBinding.cs" />
+    <Compile Include="../../src/MQVirtualDesktop.Client/Protocol/CodexBinding.cs" />
     <Compile Include="../../src/MQVirtualDesktop.Client/Verification/VerificationImage.cs" />
     <ProjectReference Include="../../src/MQVirtualDesktop.Host/MQVirtualDesktop.Host.csproj" />
   </ItemGroup>

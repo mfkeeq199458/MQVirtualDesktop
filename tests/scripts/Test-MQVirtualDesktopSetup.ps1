@@ -21,8 +21,9 @@ function Confirm-InstalledPackage {
     if (Compare-Object (Get-ChildItem -LiteralPath $Package -Force).Name (Get-ChildItem -LiteralPath $target -Force).Name -CaseSensitive) {
         throw 'Unexpected installed files'
     }
-    foreach ($file in Get-ChildItem -LiteralPath $Package -File) {
-        if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $target $file.Name)).Hash) {
+    foreach ($file in Get-ChildItem -LiteralPath $Package -File -Recurse) {
+        $relative = [IO.Path]::GetRelativePath($Package, $file.FullName)
+        if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $target $relative)).Hash) {
             throw $file.Name
         }
     }
@@ -69,13 +70,22 @@ Set-Content -LiteralPath $extra 'keep'
 Confirm-MQRefusal { & $setup Uninstall $target } $contentsReason
 if ((Get-Content -LiteralPath $extra) -ne 'keep') { throw 'Unexpected removal' }
 Remove-Item -LiteralPath $extra
-$guide = Join-Path $target 'MQVirtualDesktop-Guide.md'
+$extraImage = Join-Path $target 'images/extra.jpg'
+Set-Content -LiteralPath $extraImage 'keep'
+Confirm-MQRefusal { & $setup Uninstall $target } $contentsReason
+if ((Get-Content -LiteralPath $extraImage) -ne 'keep') { throw 'Unexpected image removal' }
+Remove-Item -LiteralPath $extraImage
+$guide = Join-Path $target 'UserGuide.md'
 Add-Content -LiteralPath $guide -Value 'fixture'
 $modifiedReason = '文件缺失、内容已修改或名称不符|Modified file'
 Confirm-MQRefusal { & $setup Upgrade $target $backup } $modifiedReason
 Confirm-MQRefusal { & $setup Uninstall $target } $modifiedReason
 if (!(Test-Path -LiteralPath $guide) -or (Test-Path -LiteralPath $backup)) { throw 'Modified package changed' }
-Copy-Item -LiteralPath (Join-Path $Package 'MQVirtualDesktop-Guide.md') -Destination $guide
+Copy-Item -LiteralPath (Join-Path $Package 'UserGuide.md') -Destination $guide
+$picture = Join-Path $target 'images/zoom-zh.jpg'
+Set-Content -LiteralPath $picture 'modified'
+Confirm-MQRefusal { & $setup Uninstall $target } $modifiedReason
+Copy-Item -LiteralPath (Join-Path $Package 'images/zoom-zh.jpg') -Destination $picture
 # 即使文件和清单同时缺失也不是完整备份。
 $manifest = Join-Path $target 'SHA256SUMS.txt'
 $runtime = Join-Path $target 'MQVirtualDesktop.runtimeconfig.json'

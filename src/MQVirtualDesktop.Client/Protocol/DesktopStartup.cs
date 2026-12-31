@@ -18,6 +18,7 @@ internal sealed record DesktopStartup(string State, string Next, string? Launch 
     {
         var report = Doctor.Check();
         if (report.Testing) return Blocked("ModeMismatch", "ModeMismatch");
+        if (report.WaitingForCredentials) return Blocked("Starting", "DesktopCredentials");
         if (report.Starting) return Blocked("Starting", "DesktopStarting");
         if (report.CanStart || report.State == "Connected")
         {

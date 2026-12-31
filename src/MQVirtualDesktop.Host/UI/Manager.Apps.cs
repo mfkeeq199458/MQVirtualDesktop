@@ -32,13 +32,21 @@ sealed partial class Manager
         var item = AllowedList.SelectedItem as AllowedApps.Item;
         try
         {
-            if (sender == AppStart)
+            if (sender == AppStart || sender == AppBrowse)
             {
-                if (item == null || connection is not { } target || displayedHost is not { } host) return;
+                if (connection is not { } target || displayedHost is not { } host) return;
+                string? exe = item?.Exe;
+                if (sender == AppBrowse)
+                {
+                    var picker = new Microsoft.Win32.OpenFileDialog { Filter = "*.exe|*.exe", CheckFileExists = true };
+                    if (picker.ShowDialog(this) != true) return;
+                    exe = picker.FileName;
+                }
+                if (exe == null) return;
                 desktopView?.Close();
                 if (!controlling) await OpenControl(host);
                 using var client = new AgentClient(target.Launch, target.Generation);
-                var result = await Task.Run(() => AllowedApps.Launch(client, item, false));
+                var result = await Task.Run(() => AllowedApps.Launch(client, exe));
                 if ((bool?)result["ok"] != true) throw new IOException((string?)result["error"]);
                 CloseDrawer(sender, e);
                 if (drawerOnly) Close();

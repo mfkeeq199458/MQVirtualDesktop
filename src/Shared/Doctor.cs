@@ -20,6 +20,7 @@ internal sealed class Doctor
     public bool CanStart => State == "Available";
     internal bool Testing { get; private set; }
     internal bool DesktopControl { get; private set; }
+    internal bool WaitingForCredentials { get; private set; }
     internal bool Starting { get; private set; }
     internal string? VerifiedLaunch { get; private set; }
     public bool CanTarget => rows.Any(r => r.Check == "targetedAgent" && r.Result == "absent");
@@ -156,6 +157,7 @@ internal sealed class Doctor
             report.CopyTiming(host);
             if (!HostState.IsAlive(host)) return "stale";
             report.Testing = (bool?)host["testing"] == true;
+            report.WaitingForCredentials = (int?)host["parentSession"] == report.parent && (string?)host["state"] == "credentials";
             report.Starting = (int?)host["parentSession"] == report.parent &&
                 (string?)host["state"] is "connecting" or "connected";
             return (int?)host["parentSession"] == report.parent && (int?)host["childSession"] == report.child &&

@@ -22,8 +22,18 @@ for %%F in (MQVirtualDesktop MQVirtualDesktop.Host) do (
     if not exist "%out%\%%F.exe" goto failed
     if not exist "%out%\%%F.dll" goto failed
 )
-copy /y "LICENSE" "%out%\LICENSE" >nul
+for %%F in (LICENSE 使用说明.md UserGuide.md) do (
+    copy /y "%%F" "%out%\%%F" >nul
+    if errorlevel 1 goto failed
+)
+copy /y "CHANGELOG.md" "%out%\版本更新.md" >nul
 if errorlevel 1 goto failed
+if not exist "%out%\images\" mkdir "%out%\images"
+if not exist "%out%\images\" goto failed
+for %%F in (fullscreen-zh.jpg zoom-zh.jpg pan-zh.jpg multiwindow-zh.jpg) do (
+    copy /y "images\%%F" "%out%\images\%%F" >nul
+    if errorlevel 1 goto failed
+)
 >"%out%\注销桌面.cmd" echo @start "" "%%~dp0MQVirtualDesktop.Host.exe" emergency-signout
 if errorlevel 1 goto failed
 echo 编译成功，双击以下程序即可运行

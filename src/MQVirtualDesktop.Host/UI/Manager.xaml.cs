@@ -14,10 +14,13 @@ namespace MQVirtualDesktop;
 sealed partial class Manager : DeskWindow
 {
     static readonly TimeSpan StatusInterval = TimeSpan.FromMilliseconds(1500);
-    static readonly TimeSpan ActiveInterval = TimeSpan.FromMilliseconds(250);
-    static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(750);
+    readonly PreviewRate previewRate = new();
+    static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(500);
     readonly DispatcherTimer timer = new() { Interval = StatusInterval };
     PreviewImage? lastPreview;
+    AgentClient? previewPipe;
+    readonly DispatcherTimer frameTimer = new() { Interval = IdleInterval };
+    bool readingFrame, previewBusy;
     Task poll = Task.CompletedTask;
     string frameStatus = "ReadOnly";
     bool updatingList, changing, closed, openWhenReady, firstRun, signingOut;
@@ -36,7 +39,7 @@ sealed partial class Manager : DeskWindow
 
     sealed record Row(string Key, int Slot, string? App, string? Request, bool Manual, bool Detached, bool Paused, bool Busy,
         string Summary, string Detail, string State, Brush Color, string? RequestId, bool Private, int Version,
-        string QueueText, string History, bool OnDesktop, bool Hidden = false, bool ConnectionOnly = false)
+        string QueueText, string History, bool OnDesktop, bool Hidden = false, bool ConnectionOnly = false, bool Ending = false, bool CleanupPending = false)
     {
         public Visibility TabVisibility => Hidden ? Visibility.Collapsed : Visibility.Visible;
         public string Tab => Slot + "   " + Name;
@@ -59,6 +62,7 @@ sealed partial class Manager : DeskWindow
         Rotate.IsEnabled = VirtualWorkspace.Supported;
         if (!Rotate.IsEnabled)
         {
+            RotateHint.Text = L.Get("LayoutUnavailable");
             Rotate.ToolTip = L.Get("RotationUnsupported");
             ToolTipService.SetShowOnDisabled(Rotate, true);
         }
@@ -89,6 +93,7 @@ sealed partial class Manager : DeskWindow
             else if (timer.IsEnabled) RefreshNow();
         };
         timer.Tick += RefreshNow;
+        frameTimer.Tick += RefreshFrame;
         ContentRendered += (_, _) => { timer.Start(); RefreshNow(); };
         StateChanged += (_, _) =>
         {
@@ -139,9 +144,6 @@ sealed partial class Manager : DeskWindow
         if (apps) LoadAllowed();
         else
         {
-            McpPath.Text = Path.Combine(AppContext.BaseDirectory, "MQVirtualDesktop.exe");
-            if (AgentFormat.SelectedIndex < 0) AgentFormat.SelectedIndex = 0;
-            else if (AgentPanel.IsExpanded) InspectAgent();
             AutoOpen.IsChecked = firstRun ? FirstAuto.IsChecked : options.AutoOpen;
             Resolution.SelectedIndex = options.Width > 0 ? 1 : 0;
             Canvas size;
@@ -150,7 +152,7 @@ sealed partial class Manager : DeskWindow
             PixelWidth.Text = size.Width.ToString();
             PixelHeight.Text = size.Height.ToString();
             LanguageChoice.SelectedIndex = options.Language switch { "zh" => 1, "en" => 2, _ => 0 };
-            VersionText.Text = FileVersionInfo.GetVersionInfo(typeof(Manager).Assembly.Location).ProductVersion;
+            VersionText.Text = L.Format("SoftwareVersion", FileVersionInfo.GetVersionInfo(typeof(Manager).Assembly.Location).ProductVersion);
         }
         Done.Focus();
     }
@@ -188,7 +190,6 @@ sealed partial class Manager : DeskWindow
             }
             catch (Exception ex) { SettingsResult.Text = ex.Message; SettingsNotice.Visibility = Visibility.Visible; return; }
         }
-        agentSnapshot = null;
         OptionsDrawer.Visibility = Visibility.Collapsed;
         if (drawerOnly && !changing) { Close(); return; }
         SelectTask();
@@ -247,7 +248,7 @@ sealed partial class Manager : DeskWindow
             else if (sender == Forget)
             {
                 if (!await Confirmation.Ask(MainView, L.Get("Forget"), L.Get("ConfirmForget"),
-                    L.Get("Forget"), true) || closed) return;
+                    L.Get("ForgetAction"), true) || closed) return;
                 SignInStore.Current.Delete();
                 SettingsResult.Text = L.Get("Forgotten");
             }
@@ -258,31 +259,28 @@ sealed partial class Manager : DeskWindow
         SettingsNotice.ScrollToTop();
     }
 
-    void UpdateConfig(object sender, SelectionChangedEventArgs e)
+    internal Action<string> WriteMcpConfig { private get; init; } = System.Windows.Clipboard.SetText;
+
+    static string McpConfigJson()
     {
-        var command = McpPath.Text;
-        var args = SelectedAgentFormat == 4 ? new[] { "mcp", "--shared" } : new[] { "mcp" };
-        var json = new System.Text.Json.JsonSerializerOptions
+        var command = Path.Combine(AppContext.BaseDirectory, "MQVirtualDesktop.exe");
+        var path = System.Text.Json.JsonSerializer.Serialize(command, new System.Text.Json.JsonSerializerOptions
         {
-            WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-        };
-        AgentConfig.Text = SelectedAgentFormat switch
-        {
-            2 => System.Text.Json.JsonSerializer.Serialize(new
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        });
+        return $$"""
             {
-                mcp = new { servers = new { mqvirtualdesktop = new { type = "local", command = new[] { command, "mcp" } } } }
-            }, json),
-            3 => $"[mcp_servers.mqvirtualdesktop]\ncommand = {System.Text.Json.JsonSerializer.Serialize(command, json)}\nargs = [\"mcp\", \"--codex\"]",
-            _ => System.Text.Json.JsonSerializer.Serialize(new { mcpServers = new { mqvirtualdesktop = new { command, args } } }, json)
-        };
-        SelectAgentFile();
+              "command": {{path}},
+              "args": ["mcp"]
+            }
+            """;
     }
 
-    void CopyAgentText(object sender, RoutedEventArgs e)
+    void CopyMcpConfig(object sender, RoutedEventArgs e)
     {
         try
         {
-            System.Windows.Clipboard.SetText(sender == CopyAgentPrompt ? L.Get("McpInstructions") : AgentConfig.Text);
+            WriteMcpConfig(McpConfigJson());
             SettingsResult.Text = L.Get("Copied");
         }
         catch (System.Runtime.InteropServices.COMException) { SettingsResult.Text = L.Get("CopyFailed"); }
@@ -417,16 +415,43 @@ sealed partial class Manager : DeskWindow
                 if (view.WindowState != WindowState.Minimized) await ReadDesktop(client, view);
                 return;
             }
-            if (changing || Activity.Visibility == Visibility.Visible || OptionsDrawer.Visibility == Visibility.Visible) return;
-            if (previewSuspended) return;
-            if (overview && Tasks.Items.Count != 0) { await ReadOverview(client, state); return; }
+            timer.Interval = Tasks.Items.Count == 0 ? StatusInterval : TimeSpan.FromMilliseconds(250);
+            bool busy = Tasks.SelectedItem is Row { Busy: true };
+            bool wake = busy && !previewBusy;
+            previewBusy = busy;
+            if (!frameTimer.IsEnabled || wake) RefreshFrame();
+        }
+        catch (Exception ex)
+        {
+            if (closed) return;
+            var host = Common.State.Read();
+            Display(HostState.IsAlive(host) && CanSignOut(host) ? host : new() { ["state"] = "connecting" }, null);
+            if (connectionError != ex.Message) Notify(connectionError = ex.Message);
+        }
+    }
+
+    // 状态与图像分别轮询。慢截图不会阻止任务切换、隐私撤销或清屏。
+    async void RefreshFrame(object? sender = null, EventArgs? e = null)
+    {
+        if (readingFrame || changing || closed || !IsVisible || WindowState == WindowState.Minimized ||
+            previewSuspended || desktopView != null || Activity.IsVisible || OptionsDrawer.IsVisible ||
+            connection is not { Launch: string launch } source || displayedHost is not { } state ||
+            (overview ? Tasks.Items.Count == 0 : previewKey == null)) return;
+        readingFrame = true;
+        frameTimer.Stop();
+        long started = Environment.TickCount64;
+        int revision = frameVersion;
+        var client = previewPipe ??= new AgentClient(launch, source.Generation);
+        try
+        {
+            if (overview) { await ReadOverview(client, state); return; }
             if (previewKey == null || Tasks.SelectedItem is not Row row || row.Key != previewKey) return;
-            if (row.Busy)
+            if (row.Busy && activeDesktop == row.Key) activate = null;
+            if (row.Busy && activate == row.Key)
             {
-                timer.Interval = ActiveInterval;
+                frameTimer.Interval = TimeSpan.FromMilliseconds(150);
                 return;
             }
-            int version = frameVersion;
             try
             {
                 var previous = lastPreview;
@@ -435,46 +460,55 @@ sealed partial class Manager : DeskWindow
                 {
                     if (previous != null) UpdateFrameDetail(row, "Inactive");
                     else PreviewHint.Text = L.Get("InactiveFrame");
-                    timer.Interval = IdleInterval;
+                    frameTimer.Interval = IdleInterval;
                     return;
                 }
-                switching = client;
                 var (image, kind) = await Task.Run(() =>
                 {
                     var detail = PreviewImage.Read(client, row.Key, "detail", previous, userSwitch);
                     var check = client.Call(new() { ["op"] = "ping" });
-                    if (PreviewImage.PublicVersion(check, row.Key, (string)state["launchId"]!, (int)state["connection"]!) != row.Version)
+                    if (Picture.ReadyVersion(check, row.Key, launch, source.Generation) != row.Version)
                         throw new IOException(L.Get("TaskStopped"));
                     return detail;
                 });
-                if (version != frameVersion) return;
+                if (revision != frameVersion || previewSuspended || overview ||
+                    Tasks.SelectedItem is not Row current || current.Key != row.Key || current.Version != row.Version) return;
+                if (!previewRate.Accept(kind)) throw new IOException(L.Get("CaptureFailed"));
                 if (image == null)
                 {
-                    PreviewHint.Text = L.Get(kind == "inactive" ? "InactiveFrame" : "WaitingForIdle");
-                    timer.Interval = IdleInterval;
+                    PreviewHint.Text = L.Get(kind == "inactive" ? "InactiveFrame" : kind == "retry" ? "WaitingPreview" : "WaitingForIdle");
+                    if (previous != null) UpdateFrameDetail(row, kind == "inactive" ? "Inactive" : "FramePaused");
+                    frameTimer.Interval = kind == "inactive" ? IdleInterval : TimeSpan.FromMilliseconds(150);
                     return;
                 }
                 if (image.Version != row.Version || image.Connection != connection?.Generation) { StopPreview(); return; }
-                if (userSwitch) activate = null;
-                timer.Interval = kind != "unchanged" ? ActiveInterval :
-                    timer.Interval < IdleInterval ? timer.Interval + ActiveInterval : IdleInterval;
-                ShowFrame(row.Key, previous?.Id == image.Id && previous.Cursor == image.Cursor && FrameImage.Source != null ?
-                    FrameImage.Source : image.WithPointer(), image, kind == "unchanged");
+                if (userSwitch) { activate = null; activeDesktop = row.Key; RefreshNow(); }
+                bool changed = previous?.Id != image.Id || previous.Cursor != image.Cursor;
+                frameTimer.Interval = previewRate.Next(changed || current.Busy, Environment.TickCount64 - started);
+                ShowFrame(row.Key, !changed && FrameImage.Source != null ? FrameImage.Source : image.WithPointer(), image, !changed);
             }
             catch (Exception ex)
             {
-                if (closed || version != frameVersion) return;
+                if (closed || revision != frameVersion) return;
                 StopPreview();
                 PreviewHint.Text = ex.Message;
             }
-            finally { if (switching == client) switching = null; }
         }
         catch (Exception ex)
         {
-            if (closed) return;
-            var host = Common.State.Read();
-            Display(HostState.IsAlive(host) && CanSignOut(host) ? host : new() { ["state"] = "connecting" }, null);
-            if (connectionError != ex.Message) Notify(connectionError = ex.Message);
+            if (closed || revision != frameVersion) return;
+            ForgetImages();
+            Notify(ex.Message);
+        }
+        finally
+        {
+            readingFrame = false;
+            if (!closed && (overview || previewKey != null) && timer.IsEnabled)
+            {
+                // 切换任务时旧请求可能刚退出，下一次只读取当前选中的任务。
+                if (revision != frameVersion) frameTimer.Interval = TimeSpan.FromMilliseconds(10);
+                frameTimer.Start();
+            }
         }
     }
 
@@ -532,6 +566,7 @@ sealed partial class Manager : DeskWindow
         settingControls = false;
         Modes.IsEnabled = reply?["tasks"] is not JsonArray { Count: > 0 } && !pendingDesktops && !cleanupOnly && !waiting && !changing && (bool?)reply?["resizing"] != true;
         ManualButton.IsEnabled = Saved.IsEnabled = Fallback.IsEnabled = Restore.IsEnabled = offline;
+        LoginHint.Text = L.Get(offline ? "LoginHint" : connected ? "LoginActiveHint" : "LoginWaitHint");
         FirstAuto.Visibility = offline && firstRun ? Visibility.Visible : Visibility.Collapsed;
         bool manualSignOut = CanSignOut(state) || (bool?)state?["testing"] != true && IsVisible && LocalSession.CurrentChild() != null;
         SignOut.Visibility = manualSignOut || (bool?)state?["testing"] == true && reply?["tasks"] is JsonArray { Count: 0 }
@@ -550,6 +585,7 @@ sealed partial class Manager : DeskWindow
         ControlDesktop.Visibility = (bool?)state?["testing"] == true ? Visibility.Collapsed : ViewDesktop.Visibility;
         controlling = (bool?)reply?["desktopControl"] == true;
         ControlDesktop.Content = L.Get(controlling ? "ReleaseDesktop" : "ControlDesktop");
+        AppBrowse.IsEnabled = ControlDesktop.Visibility == Visibility.Visible;
         AppStart.IsEnabled = AllowedList.SelectedItem != null && ControlDesktop.Visibility == Visibility.Visible;
         if (controlling)
         {
@@ -561,18 +597,27 @@ sealed partial class Manager : DeskWindow
         if (ViewDesktop.Visibility != Visibility.Visible) desktopView?.Close();
         if (measureOnly && reply?["tasks"] is JsonArray { Count: > 0 })
             Notify(L.Get((bool?)reply["scaling"] == true ? "ScaleBusy" : "DisplayChanged"));
-        else if (NoticeText.Text == L.Get("ScaleBusy")) Notice.Visibility = Visibility.Collapsed;
+        else if ((bool?)reply?["clipboardConflict"] == true)
+        {
+            if (NoticeText.Text != L.Get("CleanupClipboard")) Notify(L.Get("CleanupClipboard"));
+        }
+        else if (NoticeText.Text == L.Get("ScaleBusy") || NoticeText.Text == L.Get("CleanupClipboard") ||
+            NoticeText.Text == L.Get("ForcePending") && reply?["tasks"] is JsonArray jobs && !jobs.Any(j => (bool?)j?["cleanupPending"] == true))
+            Notice.Visibility = Visibility.Collapsed;
         HeroTitle.Text = L.Get(offline ? "StartTitle" : pendingDesktops ? "ReviewNeeded" : measureOnly ?
             "DisplayPending" : connected && !cleanupOnly ? "ReadyTitle" : label);
+        bool showMetrics = label == "Connected" && !controlling && !measureOnly && !pendingDesktops && !cleanupOnly && measuredCanvas != null;
+        DisplayDetails.Visibility = showMetrics ? Visibility.Visible : Visibility.Collapsed;
+        DisplayMetrics.Text = showMetrics ? measuredCanvas : "";
         HeroDetail.Text = label switch
         {
             "DisplayLost" => L.Get("LinkLost"), "UnknownHost" => L.Get("VerifyLink"),
             "SigningOut" => L.Get("SignOutWait"), "Stopped" => L.Get(manualSignOut ? "DoctorBusy" : firstRun ? "FirstOpen" : "StartHint"),
+            "Connected" when showMetrics => L.Get("SkillHint"),
             "Connected" => measuredCanvas ?? L.Get("SkillHint"), "ExitOnly" => L.Get("OnlySignOut"),
             _ => L.Get(cleanupOnly ? "LoginCancelling" : "ConnectingHint")
         };
 
-        var agents = new List<string>();
         var rows = new List<Row>();
         if (reply?["tasks"] is JsonArray list)
         {
@@ -584,10 +629,12 @@ sealed partial class Manager : DeskWindow
                 bool busy = (bool?)t["busy"] == true, paused = (bool?)t["paused"] == true;
                 bool privacy = (bool?)t["private"] == true;
                 if (privacy) request = null;
-                var (status, color) = privacy ? ("PrivateTask", "Amber") : manual ? ("ManualActive", "Blue") : detached ? ("Detached", "Muted") :
+                var (status, color) = (bool?)t["cleanupPending"] == true ? ("TaskEnding", "Amber") :
+                    t["cleanupError"] != null ? ("CleanupFailed", "Amber") : privacy ? ("PrivateTask", "Amber") : manual ? ("ManualActive", "Blue") : detached ? ("Detached", "Muted") :
                     request != null ? ("NeedsHelp", "Amber") : paused ? ("Paused", "Amber") : busy ? ("Running", "Blue") : ("Ready", "Green");
                 string windows = t["windowPids"]?.ToString() ?? "?";
                 string info = L.Format("ProcessInfo", t["pids"], t["queue"], t["holdMs"], windows.Length == 0 ? "—" : windows);
+                if ((string?)t["cleanupError"] is string failure) info += "\n" + failure;
                 if ((string?)t["requestState"] is string helpState) info += "\n" + HelpState(helpState);
                 if (t["required"] is { } step) info += L.Format("RequiredStep", step);
                 if (t["lastAction"] is JsonObject last)
@@ -598,19 +645,13 @@ sealed partial class Manager : DeskWindow
                 if (!string.IsNullOrWhiteSpace(app)) summary = app + "    ·    " + summary;
                 else app = null;
                 bool connectionOnly = (bool?)t["connectionOnly"] == true;
-                if ((string?)t["agent"] is string agent)
-                {
-                    summary = agent + "    ·    " + summary;
-                    agents.Add(L.Format("AgentLine", slot, agent, L.Get(detached ? "Detached" : "Connected"),
-                        L.Get(connectionOnly ? "ByConnection" : "BySession")));
-                }
+                if ((string?)t["agent"] is string agent) summary = agent + "    ·    " + summary;
                 rows.Add(new((string)t["key"]!, slot, app, request, manual, detached, paused, busy,
                     summary, info.Trim(), L.Get(status), (Brush)Resources[color], (string?)t["requestId"], privacy,
-                    (int?)t["version"] ?? 0, QueueStatus(t), HistoryOf(t), rotation && (string?)t["key"] == activeDesktop, ConnectionOnly: connectionOnly));
+                    (int?)t["version"] ?? 0, QueueStatus(t), HistoryOf(t), rotation && (string?)t["key"] == activeDesktop, ConnectionOnly: connectionOnly,
+                    Ending: (bool?)t["cleanupPending"] == true || t["cleanupError"] != null, CleanupPending: (bool?)t["cleanupPending"] == true));
             }
         }
-        var agentStatus = agents.Count > 0 ? string.Join("\n", agents) : L.Get(connected ? "NoAgentTasks" : "NoAgentStatus");
-        if (AgentStatus.Text != agentStatus) AgentStatus.Text = agentStatus;
         bool hasTasks = rows.Count > 0;
         Home.Visibility = hasTasks ? Visibility.Collapsed : Visibility.Visible;
         Workspace.Visibility = hasTasks ? Visibility.Visible : Visibility.Collapsed;
@@ -634,7 +675,9 @@ sealed partial class Manager : DeskWindow
             }
             else Notify(L.Get("OldRequest"));
         }
-        previewSuspended = (bool?)reply?["scaling"] == true || (bool?)reply?["resizing"] == true;
+        bool suspend = (bool?)reply?["scaling"] == true || (bool?)reply?["resizing"] == true;
+        if (suspend && !previewSuspended) StopPreview();
+        previewSuspended = suspend;
         if (previewSuspended)
         {
             thumbnails.Clear();
@@ -668,7 +711,7 @@ sealed partial class Manager : DeskWindow
             ShowPage();
             if (sender != null) Tasks.ScrollIntoView(row);
         }
-        var key = row is { Manual: false, Private: false } && !previewSuspended && !closed && WindowState != WindowState.Minimized &&
+        var key = row is { Manual: false, Private: false, Ending: false } && !previewSuspended && !closed && WindowState != WindowState.Minimized &&
             OptionsDrawer.Visibility != Visibility.Visible && Activity.Visibility != Visibility.Visible ? row.Key : null;
         if (key != previewKey || lastPreview != null && row?.Version != lastPreview.Version)
         {
@@ -681,29 +724,30 @@ sealed partial class Manager : DeskWindow
             TaskTitle.Text = TaskStatus.Text = TaskDetail.Text = HelpText.Text = "";
             TaskDetail.ToolTip = null;
             RequestBar.Visibility = Visibility.Collapsed;
-            TaskActions.IsEnabled = false;
+            ForceEndButton.IsEnabled = TaskActions.IsEnabled = false;
             return;
         }
         TaskTitle.Text = row.Title;
         TaskStatus.Text = row.State;
         TaskStatus.Foreground = row.Color;
-        UpdateFrameDetail(row, row.Busy ? "FramePaused" : null);
+        UpdateFrameDetail(row, row.Busy && activate == row.Key ? "FramePaused" : null);
         TaskDetail.ToolTip = row.Detail;
-        TaskActions.IsEnabled = !changing && !row.Manual;
+        ForceEndButton.IsEnabled = !changing && !row.CleanupPending;
+        TaskActions.IsEnabled = !changing && !row.Manual && !row.Ending;
         PauseButton.Content = L.Get(row.Paused ? "Resume" : "Pause");
         PauseButton.IsEnabled = !row.Paused || !(row.Detached || row.Busy);
         TakeButton.Content = L.Get(row.Private ? "PrivateControl" : row.Busy && !row.Paused ? "PauseAndTake" : "Takeover");
         PrivateButton.Visibility = row.Private ? Visibility.Collapsed : Visibility.Visible;
-        PopOut.IsEnabled = Pin.IsEnabled = Full.IsEnabled = !previewSuspended && !row.Private && !row.Manual;
+        PopOut.IsEnabled = Pin.IsEnabled = Full.IsEnabled = !row.Ending && !previewSuspended && !row.Private && !row.Manual;
         ExpandPreview.IsEnabled = Pin.IsEnabled && !changing;
         Full.IsEnabled &= Screen.AllScreens.Length > 1;
         SwitchDesktop.Visibility = rotation ? Visibility.Visible : Visibility.Collapsed;
-        SwitchDesktop.IsEnabled = !row.Manual && !row.Private && !BlockedByOperator(row.Key);
+        SwitchDesktop.IsEnabled = !row.Ending && !row.Manual && !row.Private && !BlockedByOperator(row.Key);
         EndButton.IsEnabled = !row.Busy;
         RejectRequest.Visibility = row.RequestId != null && !row.Manual ? Visibility.Visible : Visibility.Collapsed;
-        RejectRequest.IsEnabled = !changing && !row.Busy;
-        PreviewHint.Text = L.Get(row.Private ? "Shielded" : row.Manual ? "ManualActive" :
-            previewSuspended ? "ScaleBusy" : row.Busy ? "WaitingForIdle" : "WaitingPreview");
+        RejectRequest.IsEnabled = !row.Ending && !changing && !row.Busy;
+        PreviewHint.Text = row.Ending ? row.State : L.Get(row.Private ? "Shielded" : row.Manual ? "ManualActive" :
+            previewSuspended ? "ScaleBusy" : row.Busy && activate == row.Key ? "WaitingForIdle" : "WaitingPreview");
         var message = row.Request != null ? L.Format("RequestText", row.Request) : row.RequestId != null ? L.Get("NeedsHelp") : "";
         if (row.Detached) message = L.Get(row.ConnectionOnly ? "ConnectionHint" : "ReconnectHint") + (message.Length == 0 ? "" : "\n" + message);
         if (HelpText.Text != message)
@@ -731,7 +775,8 @@ sealed partial class Manager : DeskWindow
 
     internal void ShowFrame(string key, ImageSource image, PreviewImage? preview = null, bool unchanged = false)
     {
-        if (closed || previewKey != key || Tasks.SelectedItem is not Row { Busy: false, Manual: false, Private: false } current || current.Key != key) return;
+        if (closed || previewKey != key || Tasks.SelectedItem is not Row { Manual: false, Private: false, Ending: false } current || current.Key != key) return;
+        if (preview != null && (preview.Key != key || preview.Version != current.Version)) return;
         lastPreview = preview;
         if (FrameImage.Source != image) FrameImage.Source = image;
         PreviewSurface.Background = (Brush)Resources["Ink"];
@@ -742,14 +787,17 @@ sealed partial class Manager : DeskWindow
     void StopPreview()
     {
         frameVersion++;
-        switching?.Dispose();
-        switching = null;
+        frameTimer.Stop();
+        previewBusy = false;
+        previewRate.Reset();
+        previewPipe?.Dispose();
+        previewPipe = null;
         foreach (var client in readingCards) client.Dispose();
         readingCards.Clear();
         activate = null;
         previewKey = null;
         lastPreview = null;
-        timer.Interval = StatusInterval;
+        frameTimer.Interval = IdleInterval;
         FrameImage.Source = null;
         previewZoom.Reset();
         PreviewSurface.Background = (Brush)Resources["PreviewTint"];
@@ -763,7 +811,7 @@ sealed partial class Manager : DeskWindow
     {
         int version = frameVersion;
         await poll;
-        if (version == frameVersion && (FrameImage.Source == null || activate != null)) RefreshNow();
+        if (version == frameVersion && (FrameImage.Source == null || activate != null)) RefreshFrame();
     }
 
     internal static bool CanSignOut(JsonObject? host) =>
@@ -807,6 +855,7 @@ sealed partial class Manager : DeskWindow
             return;
         }
         if (Tasks.SelectedItem is not Row row) return;
+        if (sender == ForceEndButton) { Perform("force_end_task"); return; }
         if (sender == PrivateButton) { Perform("private"); return; }
         Perform(sender == RejectRequest ? "reject" : sender == EndButton ? "close" : sender == TakeButton ? "takeover" : row.Paused ? "resume" : "pause");
     }
@@ -843,10 +892,10 @@ sealed partial class Manager : DeskWindow
         else if (task == null) return;
         changing = true;
         timer.Stop();
-        Modes.IsEnabled = TaskActions.IsEnabled = Tasks.IsEnabled = ReviewSignOut.IsEnabled = SignOut.IsEnabled = false;
+        Modes.IsEnabled = ForceEndButton.IsEnabled = TaskActions.IsEnabled = Tasks.IsEnabled = ReviewSignOut.IsEnabled = SignOut.IsEnabled = false;
         try
         {
-            if (action is not ("pause" or "private")) await poll;
+            if (action is not ("pause" or "private" or "force_end_task")) await poll;
             var current = Tasks.SelectedItem as Row;
             if (closed || connection != target || current?.Key != task?.Key) return;
             if (action is "resume" or "reject" && (current?.Version != task?.Version || current?.RequestId != task?.RequestId))
@@ -855,7 +904,11 @@ sealed partial class Manager : DeskWindow
             int? approvedVersion = task?.Version;
             using var client = new AgentClient(target.Launch, target.Generation);
             string? ticket = null;
-            if (signOut || action is "resume" or "close")
+            if (action == "force_end_task")
+            {
+                if (!await Confirmation.Ask(MainView, task!.Caption, L.Get("ConfirmForceEnd"), L.Get("ForceEnd"), true) || closed) return;
+            }
+            else if (signOut || action is "resume" or "close")
             {
                 string label = L.Get(signOut ? "SignOut" : action == "close" ? "EndTask" : "ResumeHere");
                 var message = signOut ? L.Format("ConfirmSignOut", target.Session) :
@@ -908,6 +961,7 @@ sealed partial class Manager : DeskWindow
                 throw new IOException(L.Get("AgentInvalid"));
             var command = new JsonObject { ["op"] = layout ? "layout" : action };
             if (action == "close") command["ticket"] = ticket;
+            if (action == "force_end_task") command["version"] = approvedVersion;
             if (action is "resume" or "reject")
             {
                 command["requestId"] = task!.RequestId;
@@ -938,8 +992,10 @@ sealed partial class Manager : DeskWindow
                 signingOutUntil = Environment.TickCount64 + 15000;
                 lastWarning = null;
             }
-            if (action == "close") StopPreview();
-            if ((int?)response["pendingDesktops"] > 0) Notify(L.Get("PendingDesktops"));
+            if (action is "close" or "force_end_task") StopPreview();
+            if ((bool?)response["cleanupPending"] == true) Notify(L.Get("ForcePending"));
+            else if ((bool?)response["clipboardConflict"] == true) Notify(L.Get("CleanupClipboard"));
+            else if ((int?)response["pendingDesktops"] > 0) Notify(L.Get("PendingDesktops"));
             else if (action == "review_signout" && (bool?)response["idle"] == true) Notify(L.Get("SignOutClear"));
             else Notice.Visibility = Visibility.Collapsed;
         }

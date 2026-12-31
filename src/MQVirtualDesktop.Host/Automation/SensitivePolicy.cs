@@ -74,7 +74,7 @@ static class SensitivePolicy
     // 对于未聚焦的密码控件，允许操作同窗普通控件，但其边界不参与普通预览或坐标输入。
     public static List<Rectangle> Check(Layer layer, Action guard, Point? point = null, bool confirm = false,
         bool focusOnly = false, bool nativeOnly = false, nint typingRoot = 0,
-        Action<string?>? readFocus = null, CancellationToken cancel = default)
+        Action<string?>? readFocus = null, CancellationToken cancel = default, bool preview = false)
     {
         guard();
         if (layer.Shielded && !confirm) throw new InvalidOperationException(L.Get("Shielded"));
@@ -104,7 +104,7 @@ static class SensitivePolicy
             JsonObject result;
             try
             {
-                result = layer.Reader.Read(target, new() { ["_safety"] = true, ["typing"] = h == typingRoot },
+                result = (preview ? layer.PreviewReader : layer.Reader).Read(target, new() { ["_safety"] = true, ["typing"] = h == typingRoot },
                     () => { guard(); WindowAccess.Verify(target, true); }, budget.Token);
             }
             catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { throw new TimeoutException(L.Get("ControlTimeout")); }
@@ -126,12 +126,12 @@ static class SensitivePolicy
         var window = WindowAccess.Verify(target);
         if (GetForegroundWindow() != window) return new();
         var element = AutomationElement.FocusedElement;
-        if (element == null || element.Current.ProcessId != target.Pid) return new();
+        if (element == null || element.Current.ProcessId != target.ProviderPid) return new();
         var root = AutomationElement.FromHandle(window);
         var current = element;
         for (int depth = 0; current != null && depth <= 64; depth++)
         {
-            if (current.Current.ProcessId != target.Pid) break;
+            if (current.Current.ProcessId != target.ProviderPid) break;
             if (Automation.Compare(current, root))
             {
                 if (!manual && Protected(element.Current)) return new() { ["blocked"] = true };
@@ -162,7 +162,7 @@ static class SensitivePolicy
         foreach (AutomationElement item in root.FindAll(TreeScope.Subtree, match))
         {
             var data = item.Current;
-            if (data.ProcessId != target.Pid) { blocked = true; break; }
+            if (data.ProcessId != target.ProviderPid) { blocked = true; break; }
             bool password = Protected(data);
             if (password && data.HasKeyboardFocus) { blocked = true; break; }
             if (data.IsOffscreen) continue;
@@ -179,7 +179,7 @@ static class SensitivePolicy
             foreach (AutomationElement item in text)
             {
                 var data = item.Current;
-                if (data.ProcessId != target.Pid) { blocked = true; break; }
+                if (data.ProcessId != target.ProviderPid) { blocked = true; break; }
                 if (!Protected(data) && !data.IsOffscreen && Decision(data.Name))
                 { blocked = true; break; }
             }

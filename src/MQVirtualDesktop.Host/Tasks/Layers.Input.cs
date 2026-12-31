@@ -14,10 +14,27 @@ static partial class Layers
     {
         info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
         var id = GetWindowThreadProcessId(window, out _);
+        // 控制台报告命令线程，实际键盘队列属于宿主。查询前后都必须是同一个前台控制台。
+        if (id != 0 && ClassOf(window) == "ConsoleWindowClass" && GetForegroundWindow() == window)
+            return GetGUIThreadInfo(0, ref info) && info.hwndActive == window && info.hwndFocus == window &&
+                GetForegroundWindow() == window && id == GetWindowThreadProcessId(window, out _);
         return id != 0 && GetGUIThreadInfo(id, ref info) && id == GetWindowThreadProcessId(window, out _);
     }
 
     internal static nint FocusOf(nint window) => WindowInput(window, out var info) ? info.hwndFocus : 0;
+
+    static uint ConsoleThread(Layer layer, nint window)
+    {
+        var target = WindowAccess.Identify(window, layer).Target;
+        using var host = System.Diagnostics.Process.GetProcessById(target.ProviderPid);
+        foreach (System.Diagnostics.ProcessThread thread in host.Threads)
+        {
+            var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+            if (GetGUIThreadInfo((uint)thread.Id, ref info) && info.hwndActive == window && info.hwndFocus == window)
+                return (uint)thread.Id;
+        }
+        throw new InvalidOperationException(L.Get("FocusLost"));
+    }
 
     public static void LockDesktop(string key)
     {
@@ -93,6 +110,7 @@ static partial class Layers
                 (Guid Window, string? Element)? originalFocus = null;
                 (nint Window, Guid Instance)? pressing = null;
                 nint layout = 0;
+                uint? consoleThread = null;
                 Input.KeyGuard = () =>
                 {
                     guard();
@@ -110,7 +128,9 @@ static partial class Layers
                     if ((info.flags & 0x1e) != 0 || IsHungAppWindow(foreground) ||
                         originalFocus is { } old && old != current)
                         throw new InvalidOperationException(L.Get("FocusLost"));
-                    var currentLayout = Input.CheckIme(info.hwndFocus);
+                    if (info.hwndFocus == foreground && ClassOf(foreground) == "ConsoleWindowClass")
+                        consoleThread ??= ConsoleThread(target, foreground);
+                    var currentLayout = Input.CheckIme(info.hwndFocus, consoleThread);
                     if (layout != 0 && currentLayout != layout) throw new InvalidOperationException(L.Get("ImeBusy"));
                     layout = currentLayout;
                     originalFocus = current;

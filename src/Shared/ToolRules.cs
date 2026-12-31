@@ -138,7 +138,7 @@ static class ToolRules
         }
         if (name is "screenshot" or "wait_stable" && Region.Any(args.ContainsKey) && !Region.All(args.ContainsKey))
             return L.Get("IncompleteRegion");
-        if (args["observation"] is JsonValue reference && (!Guid.TryParseExact((string?)reference, "N", out var id) ||
+        if ((args["observation"] ?? args["taskId"]) is JsonValue reference && (!Guid.TryParseExact((string?)reference, "N", out var id) ||
             id.ToString("N") != (string?)reference)) return L.Get("InvalidToolArgs");
         if ((string?)args["space"] == "image" && args["observation"] == null) return L.Get("InvalidToolArgs");
         if (name == "inspect" && (args.ContainsKey("labels") || args.ContainsKey("zoom")) && (bool?)args["includeScreenshot"] != true)

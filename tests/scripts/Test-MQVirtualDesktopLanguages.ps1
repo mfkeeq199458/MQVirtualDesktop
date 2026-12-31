@@ -70,7 +70,7 @@ try {
         $env:MQVD_LANGUAGE = $culture
         $name = if ($culture) { $culture } else { [cultureinfo]::CurrentUICulture.Name }
         $expected = if ($name -match '^zh(-|$)') { $resources.zh } else { $resources.en }
-        $reply = @($requests | & $client mcp --dedicated | ForEach-Object { $_ | ConvertFrom-Json })
+        $reply = @($requests | & $client mcp | ForEach-Object { $_ | ConvertFrom-Json })
         $tools = $reply[0].result.tools
         if ($LASTEXITCODE -or $reply[1].result.content[0].text -cne $expected.InvalidToolArgs) { throw "语言选择失败 $name" }
         $descriptions = @{ status = $expected.DesktopStatus; ensure_ready = $expected.EnsureReady; screenshot = $expected.Screenshot }
@@ -92,7 +92,7 @@ try {
 finally { $env:MQVD_LANGUAGE = $previous }
 
 # 使用工具实际导出的名称，保证双语说明与随包技能没有漏掉新增工具。
-foreach ($file in 'docs/使用说明.md', 'docs/Guide.md', 'skills/mqvirtualdesktop/SKILL.md') {
+foreach ($file in '使用说明.md', 'UserGuide.md', 'skills/mqvirtualdesktop/SKILL.md') {
     $guide = Get-Content -LiteralPath (Join-Path $PSScriptRoot "../../$file") -Raw -Encoding utf8
     foreach ($tool in $tools) {
         if (!$guide.Contains(('`' + $tool.name + '`'), [StringComparison]::Ordinal)) {

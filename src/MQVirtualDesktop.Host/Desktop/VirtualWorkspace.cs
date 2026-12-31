@@ -53,13 +53,21 @@ static partial class VirtualWorkspace
     internal static bool Unique(Guid id) => id != Guid.Empty &&
         id != new Guid("BB64D5B7-4DE3-4AB2-A87C-DB7601AEA7DC") && id != new Guid("C2DDEA68-66F2-4CF9-8264-1BFD00FBBBAC");
     static WorkspaceChangedException Failed([System.Runtime.CompilerServices.CallerMemberName] string reason = "") => new(reason);
-    static readonly Dictionary<string, Guid> Created = [];
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Guid> Created = new();
     static readonly Dictionary<string, Guid> Pending = [];
     static volatile int pendingCount;
     public static int PendingCount => pendingCount;
     static Guid original;
     static (int Pid, long Started) shell;
     static volatile string? active;
+    static int switches;
+    public static int Switches => Volatile.Read(ref switches);
+    // 即使一帧内切走又切回，也不能把中间采到的图发布给原任务。
+    static void LeaveDesktop()
+    {
+        active = null;
+        Interlocked.Increment(ref switches);
+    }
     static bool shadowReported;
     public static string? Active => active;
     static (int Pid, long Started) Explorer()
@@ -85,7 +93,7 @@ static partial class VirtualWorkspace
         }
     }
 
-    // 由共享输入队列串行进入。只保存桌面 GUID，不跨线程持有 Explorer 的 COM 对象。
+    // 桌面增删由输入队列串行执行，预览只读已登记的桌面。只保存桌面 GUID，不跨线程持有 Explorer 的 COM 对象。
     static Services Open()
     {
         using var self = Process.GetCurrentProcess();
@@ -197,13 +205,13 @@ static partial class VirtualWorkspace
             int count = spaces.Count();
             guard();
             id = spaces.Create().GetId();
-            if (!Unique(id) || id == original || Created.ContainsValue(id)) throw Failed();
-            Created.Add(layer.Key, id);
+            if (!Unique(id) || id == original || Created.Values.Contains(id)) throw Failed();
+            if (!Created.TryAdd(layer.Key, id)) throw Failed();
             layer.DesktopId = id;
             if (spaces.Count() != count + 1) throw Failed();
         }
         bool changed = spaces.Current().GetId() != id;
-        if (changed) active = null;
+        if (changed) LeaveDesktop();
         Switch(spaces, id, guard);
         guard();
         if (changed && layer.ProcessCreated)
@@ -280,7 +288,7 @@ static partial class VirtualWorkspace
     {
         if (layer.DesktopId == Guid.Empty) return;
         if (layer.ActiveProcesses != 0) throw Failed();
-        if (active == layer.Key) active = null;
+        if (active == layer.Key) LeaveDesktop();
         Pending[layer.Key] = layer.DesktopId;
         pendingCount = Pending.Count;
         TryRetire(layer.Key, layer.DesktopId, generation);
@@ -341,19 +349,30 @@ static partial class VirtualWorkspace
             }, 0);
             if (spaces.Current().GetId() == id || Created.Count == Pending.Count)
             {
-                active = null;
+                LeaveDesktop();
                 Switch(spaces, original, Guard);
             }
-            if (!Empty()) return;
+            // 作业清空后，外壳可能仍在移除窗口。只重试只读核验，不重放删除请求。
+            bool ConfirmEmpty()
+            {
+                for (int attempt = 0; ; attempt++)
+                {
+                    Guard();
+                    if (Empty()) return true;
+                    if (attempt == 4) return false;
+                    Thread.Sleep(40 << attempt);
+                }
+            }
+            if (!ConfirmEmpty()) return;
             var target = spaces.Find(id);
             var fallback = spaces.Find(original);
-            if (target.GetId() != id || fallback.GetId() != original || !Empty()) return;
+            if (target.GetId() != id || fallback.GetId() != original || !ConfirmEmpty()) return;
             Guard();
             if (spaces.Current().GetId() == id) return;
             int count = spaces.Count();
             spaces.Remove(target, fallback);
             if (spaces.Count() != count - 1) return;
-            Created.Remove(key);
+            Created.TryRemove(key, out _);
             Pending.Remove(key);
             pendingCount = Pending.Count;
         }

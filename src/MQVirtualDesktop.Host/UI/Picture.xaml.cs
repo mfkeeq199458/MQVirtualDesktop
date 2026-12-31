@@ -11,11 +11,12 @@ namespace MQVirtualDesktop;
 
 sealed partial class Picture : DeskWindow
 {
-    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    readonly PreviewRate rate = new();
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(67) };
     readonly string launch;
     readonly int connection;
     PreviewImage? previous;
-    bool fetching, closed;
+    bool fetching, closed, busy;
     int? observedVersion;
     AgentClient? reading;
     int generation;
@@ -109,13 +110,16 @@ sealed partial class Picture : DeskWindow
         if (Title != title) Title = Subject.Text = title;
     }
 
-    internal void Observe(string caption, int version, bool suspended)
+    internal void Observe(string caption, int version, bool suspended, bool running = false)
     {
+        bool wake = running && !busy;
+        busy = running;
         SetCaption(caption);
         // 首帧返回前 previous 仍为空，也要作废旧版本的在途请求。
         if (suspended || observedVersion is int last && last != version ||
             previous != null && previous.Version != version) Clear();
         observedVersion = version;
+        if (wake && !suspended && timer.IsEnabled) Refresh(this, EventArgs.Empty);
     }
 
     void Clear()
@@ -124,6 +128,7 @@ sealed partial class Picture : DeskWindow
         reading?.Dispose();
         reading = null;
         previous = null;
+        rate.Reset();
         View.Source = null;
         zoom.Reset();
         Hint.Text = L.Get("WaitingPreview");
@@ -142,9 +147,9 @@ sealed partial class Picture : DeskWindow
     {
         if (closed || fetching || !IsVisible || WindowState == WindowState.Minimized) return;
         fetching = true;
+        long started = Environment.TickCount64;
         int current = generation;
-        using var client = new AgentClient(launch, connection);
-        reading = client;
+        var client = reading ??= new AgentClient(launch, connection);
         bool Current() => !closed && current == generation && IsVisible && WindowState != WindowState.Minimized;
         Task<int?> Check() => Task.Run(() => ReadyVersion(client.Call(new() { ["op"] = "ping" }), Key, launch, connection));
         try
@@ -171,23 +176,35 @@ sealed partial class Picture : DeskWindow
                 return;
             }
             if (!Current()) return;
-            var after = await Check();
+            var status = await Task.Run(() => client.Call(new() { ["op"] = "ping" }));
             if (!Current()) return;
+            var after = ReadyVersion(status, Key, launch, connection);
+            // 管理器最小化后，独立预览仍根据自己的状态回包恢复或降低刷新率。
+            busy = (bool?)status["tasks"]?.AsArray().FirstOrDefault(t => (string?)t?["key"] == Key)?["busy"] == true;
             if (after != version) { Clear(); return; }
             if (image != null && (image.Version != version || image.Connection != connection)) throw new IOException();
-            if (image == null)
+            if (!rate.Accept(kind))
             {
-                Status.Text = L.Get(kind == "inactive" ? "Inactive" : "Running") + "  " + Manager.At(previous);
-                Hint.Text = L.Get(kind == "inactive" ? "InactiveFrame" : "WaitingForIdle");
+                Clear();
+                Hint.Text = L.Get("CaptureFailed");
                 return;
             }
-            if (previous?.Id != image.Id || previous.Cursor != image.Cursor) View.Source = image.WithPointer();
+            if (image == null)
+            {
+                timer.Interval = TimeSpan.FromMilliseconds(kind == "inactive" ? 500 : 150);
+                Status.Text = L.Get(kind == "inactive" ? "Inactive" : kind == "retry" ? "FramePaused" : "Running") + "  " + Manager.At(previous);
+                Hint.Text = L.Get(kind == "inactive" ? "InactiveFrame" : kind == "retry" ? "WaitingPreview" : "WaitingForIdle");
+                return;
+            }
+            bool changed = previous?.Id != image.Id || previous.Cursor != image.Cursor;
+            timer.Interval = rate.Next(changed || busy, Environment.TickCount64 - started);
+            if (changed) View.Source = image.WithPointer();
             previous = image;
             Hint.Visibility = Visibility.Collapsed;
             Status.Text = L.Get(kind == "unchanged" ? "Still" : "ReadOnly") + "  " + Manager.At(image);
         }
         catch { if (Current()) { Clear(); Close(); } }
-        finally { if (reading == client) reading = null; fetching = false; }
+        finally { fetching = false; }
     }
 
     internal static Rectangle Clamp(Rectangle bounds, Rectangle work)

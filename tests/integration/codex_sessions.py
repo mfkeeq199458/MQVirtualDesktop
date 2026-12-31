@@ -195,7 +195,7 @@ def check_mask(frames, bounds):
 
 async def check_codex(directory):
     # 只走 stdio，不提交模型回合。正式入口必须认可原名父进程和对话，再拒绝缺少后台的请求。
-    prepare_home(directory, ["mcp", "--codex"])
+    prepare_home(directory, ["mcp"])
     srv = AppServer()
     await srv.start(directory)
     try:
@@ -221,7 +221,7 @@ async def check_codex(directory):
             dict(jsonrpc="2.0", method="notifications/initialized"),
             dict(jsonrpc="2.0", id=2, method="tools/list"),
         ]
-        raw = subprocess.run([client, "mcp", "--codex"], cwd=directory, env=isolated_env(directory),
+        raw = subprocess.run([client, "mcp"], cwd=directory, env=isolated_env(directory),
                              input=("\n".join(map(json.dumps, messages)) + "\n").encode(), timeout=10,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
         hello, tools = map(json.loads, raw.stdout.splitlines())
@@ -230,13 +230,13 @@ async def check_codex(directory):
         catalog = {tool["name"]: tool for tool in exported}
         if (hello["id"] != 1 or tools["id"] != 2 or info["name"] != "mqvirtualdesktop"
                 or info["version"] != entries[0]["serverInfo"]["version"]
-                or len(catalog) != 23 or len(exported) != 23 or catalog != entries[0]["tools"]):
-            raise RuntimeError("Codex 接收的工具定义与程序导出的 23 项不一致")
+                or len(catalog) != 25 or len(exported) != 25 or catalog != entries[0]["tools"]):
+            raise RuntimeError("Codex 接收的工具定义与程序导出的 25 项不一致")
         environment = await srv.call(thread, "status")
         assert environment["ready"] is False and environment["state"] and environment["next"]
         assert set(environment) == {"state", "ready", "next", "warning"}
         await srv.call(thread, "list_windows", denied="appropriate background session")
-        print("Original Codex stdio OK: skill, 23 exact tool definitions, thread binding, no-session guard")
+        print("Original Codex stdio OK: skill, 25 exact tool definitions, thread binding, no-session guard")
     finally:
         await srv.close()
 
@@ -627,8 +627,11 @@ async def run(host, launched):
                 recovered = await srv.call(threads[0], "inspect", window=busy_window["window"])
                 assert recovered["window"]["pid"] == ids[0]
                 print("Timed observation, concurrent reads and worker recovery OK")
+        before_launch = next(t for t in status()[1]["tasks"] if t["pids"] == str(ids[3]))
         extra = await srv.call(threads[3], "launch", command="fixture-second")
         launched.add(extra["pid"])
+        after_launch = next(t for t in status()[1]["tasks"] if t["key"] == before_launch["key"])
+        assert after_launch["version"] != before_launch["version"], "stale force-end approval still valid"
         assert extra["note"] and extra["pid"] not in ids
         assert {w["pid"] for w in (await srv.call(threads[3], "list_windows"))["windows"]} == {ids[3]}
         forwarded = (await srv.call(threads[0], "list_windows"))["windows"]
@@ -685,7 +688,11 @@ async def run(host, launched):
             await aio.sleep(.2)
             obs = await srv.call(t, "inspect", window=owned[0]["window"])
             assert any(e.get("text") == texts[i]+"恢复" for e in obs["elements"]), (i, [e.get("text") for e in obs["elements"]])
-        assert all(not t["detached"] and t["required"] is None for t in status()[1]["tasks"])
+        reconnected = status()[1]["tasks"]
+        old_versions = {t["key"]: t["version"] for t in detached}
+        assert {t["key"] for t in reconnected} == set(old_versions)
+        assert all(not t["detached"] and t["required"] is None for t in reconnected)
+        assert all(t["version"] != old_versions[t["key"]] for t in reconnected)
         print("reconnected 4/4")
         # F8 在第一任务窗口上显示第二任务的跨作业弹窗。只允许第一任务看到遮罩。
         first = (await srv.call(threads[0], "list_windows"))["windows"][0]

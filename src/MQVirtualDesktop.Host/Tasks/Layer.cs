@@ -9,6 +9,12 @@ sealed class Layer : IDisposable
     public PointerObservations Observations { get; } = new();
     public FrameCache Frames { get; } = new();
     public ReadWorker Reader { get; } = new();
+    public ReadWorker PreviewReader { get; } = new(previewOnly: true);
+    public void ResetReaders()
+    {
+        Reader.Reset();
+        PreviewReader.Reset();
+    }
     public ActionJournal Actions { get; } = new();
     public string Key { get; } = Guid.NewGuid().ToString("N");
     public int Slot { get; }
@@ -19,7 +25,14 @@ sealed class Layer : IDisposable
     public (nint Handle, Guid Instance) PendingFocus;
     public nint LastForeground;
     public Rectangle? LostMenu;
-    public Point? Pointer;
+    // 预览线程与输入线程共享最后一次指针位置，Nullable<Point> 不能原子读写。
+    readonly Lock pointerGate = new();
+    Point? pointer;
+    public Point? Pointer
+    {
+        get { lock (pointerGate) return pointer; }
+        set { lock (pointerGate) pointer = value; }
+    }
     public IDataObject Clipboard = new DataObject();
     public uint? ClipboardSequence;
     public long ClipboardVersion;
@@ -28,7 +41,7 @@ sealed class Layer : IDisposable
     public long MaxWaitMs;
     public string? LastWaitFailure;
 
-    // 只在 CreateProcess 成功后置位。未见窗口不能证明进程未启动。
+    // 进程已恢复执行，或无法确认挂起进程已终止。未见窗口不能证明进程未启动。
     public bool ProcessCreated;
     readonly BlockingCollection<Action> work = [];
 
@@ -60,6 +73,7 @@ sealed class Layer : IDisposable
     public void Dispose()
     {
         Reader.Dispose();
+        PreviewReader.Dispose();
         Frames.Dispose();
         Observations.Clear();
         LayerClipboard.Forget(this);

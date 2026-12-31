@@ -15,11 +15,11 @@ $inputLines = @(
     '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"drag","arguments":{"path":[[0,0],[1]]}}}'
 )
 $expected = @(
-    'status','ensure_ready',
+    'status','ensure_ready','list_tasks','force_end_task',
     'screenshot','click','mouse_move','drag','scroll','key','type','launch','inspect','wait',
     'element','list_windows','clipboard_read','clipboard_write','ask_user','wait_stable','capabilities','window','wait_window','scroll_find','batch'
 )
-foreach ($mode in 'generic','shared','dedicated','codex') {
+foreach ($mode in 'generic','shared') {
     $options = @('mcp')
     if ($mode -ne 'generic') { $options += "--$mode" }
     $response = @($inputLines | & $client @options | ForEach-Object { $_ | ConvertFrom-Json })
@@ -44,10 +44,10 @@ foreach ($mode in 'generic','shared','dedicated','codex') {
 $missingId = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_windows","arguments":{}}}'
 $missingReply = $missingId | & $client mcp --shared | ConvertFrom-Json
 if ($LASTEXITCODE -or !$missingReply.result.isError -or $missingReply.result.content[0].text -notmatch 'threadId') { throw 'Missing shared ID' }
-# 没有受信宿主时，即使手工填写元数据也不得访问后台。
-$probe = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_windows","arguments":{},"_meta":{"threadId":"11111111-1111-4111-8111-111111111111"}}}'
-$blocked = $probe | & $client mcp --codex | ConvertFrom-Json
-if ($LASTEXITCODE -or !$blocked.result.isError -or $blocked.result.content[0].text -notmatch 'Codex') { throw 'Untrusted client' }
+foreach ($removed in '--dedicated', '--codex') {
+    $null = '' | & $client mcp $removed 2>$null
+    if ($LASTEXITCODE -ne 2) { throw "Expected usage error for $removed, got exit code $LASTEXITCODE" }
+}
 
 if (!$Extended) { return }
 # 隔离验证通道绝不能登录正式桌面。
@@ -55,7 +55,7 @@ $isolated = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ens
     & $client verify-stdio | ConvertFrom-Json
 if ($LASTEXITCODE -or !$isolated.result.isError) { throw 'Unexpected startup in verification mode' }
 $hello = '{"jsonrpc":"2.0","id":"version","method":"initialize","params":{"protocolVersion":"2099-01-01"}}' |
-    & $client mcp --codex | ConvertFrom-Json
+    & $client mcp | ConvertFrom-Json
 if ($LASTEXITCODE -or $hello.result.protocolVersion -cne '2025-11-25') { throw 'MCP version fallback' }
 $schemas = @{}
 foreach ($t in $response[1].result.tools) { $schemas[$t.name] = $t.inputSchema }
@@ -184,10 +184,10 @@ $good = @(
     ('{"name":"type","arguments":{"text":"' + ('😀' * 2048) + '"}}')
 )
 $lines = foreach ($p in @($bad + $good)) { '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":' + $p + '}' }
-$checked = @($lines | & $client mcp --codex | ForEach-Object { $_ | ConvertFrom-Json })
+$checked = @($lines | & $client mcp --shared | ForEach-Object { $_ | ConvertFrom-Json })
 if ($LASTEXITCODE -or $checked.Count -ne $lines.Count) { throw 'Parameter response count' }
 for ($i = 0; $i -lt $lines.Count; ++$i) {
-    if (!$checked[$i].result.isError -or ($checked[$i].result.content[0].text -match 'Codex') -ne ($i -ge $bad.Count)) {
+    if (!$checked[$i].result.isError -or ($checked[$i].result.content[0].text -match 'threadId') -ne ($i -ge $bad.Count)) {
         throw "Unexpected parameter validation $i"
     }
 }
@@ -201,7 +201,7 @@ $broken = @(
     '{"jsonrpc":2,"id":1,"method":"ping"}'
     '{"jsonrpc":"2.0","id":"alive","method":"ping"}'
 )
-$reply = @($broken | & $client mcp --codex | ForEach-Object { $_ | ConvertFrom-Json })
+$reply = @($broken | & $client mcp | ForEach-Object { $_ | ConvertFrom-Json })
 if ($LASTEXITCODE -or $reply.Count -ne $broken.Count -or
     ($reply[0..($broken.Count - 2)].error.code -join ',') -ne '-32600,-32600,-32700,-32700,-32600,-32602,-32600,-32600,-32600,-32600') { throw 'Malformed JSON-RPC handling' }
 if ($reply[-1].id -cne 'alive' -or $reply[-1].error -or $null -eq $reply[-1].result) { throw 'MCP ping after malformed requests' }

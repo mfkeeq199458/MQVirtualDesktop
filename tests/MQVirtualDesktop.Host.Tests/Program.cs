@@ -2,6 +2,11 @@ using MQVirtualDesktop;
 using System.Globalization;
 using System.Text.Json.Nodes;
 
+if (args is ["force-end-sample"])
+{
+    Thread.Sleep(15000);
+    return;
+}
 if (args is ["folder-snapshot"])
 {
     var server = new Thread(FolderSnapshots.Serve);
@@ -52,7 +57,7 @@ if (args is ["workspace-samples" or "browser-samples", var instance, var task, v
     return;
 }
 
-if (args.Length == 0 || args is ["ui-review", _])
+if (args.Length == 0 || args is ["ui-review"] or ["ui-review", _])
 {
     var ui = new Thread(() =>
     {
@@ -73,7 +78,7 @@ if (args.Length == 0 || args is ["ui-review", _])
             catch (InvalidOperationException e) when (e.Message == L.Get("WindowChanged")) { }
         }
         Frames.Run();
-        UiReview.Run(args.Length == 0 ? null : args[1]);
+        UiReview.Run(args.Length == 2 ? args[1] : null);
     });
     ui.SetApartmentState(ApartmentState.STA);
     ui.Start();
@@ -82,7 +87,7 @@ if (args.Length == 0 || args is ["ui-review", _])
     WorkspaceSamples.Run();
 }
 
-if (args is ["reader"])
+if (args is ["reader"] or ["reader", "--preview"])
 {
     Console.WriteLine("reader");
     using var input = Console.OpenStandardInput();
@@ -167,6 +172,12 @@ DoctorChecks.Run();
     Console.WriteLine("探针和完成回调换代后丢弃旧异常，保留当前错误通过。");
 }
 
+if (HostForm.FallbackMode(false, true, "--skip-startup") != HostForm.LoginMode.Manual ||
+    HostForm.FallbackMode(false, false, "--fallback") != HostForm.LoginMode.Saved ||
+    HostForm.FallbackMode(false, false, "--skip-startup") != null ||
+    HostForm.FallbackMode(true, true, "--fallback") != null)
+    throw new TestFailureException("MCP、管理器或测试宿主登录回退方式错误");
+
 int cases = 0, allowed = 0;
 foreach (int reason in new[] { 0, 1, 2, 3, 4, 260, 516, 2055, 3847, 4615, 6151, 8455 })
 {
@@ -197,8 +208,6 @@ foreach (var language in new[] { "en", "zh" })
 }
 Console.WriteLine("Embedded host languages OK");
 
-AgentSettingsChecks.Run();
-
 // 纯协议测试，不连接宿主或启动模型。
 {
     static JsonObject Chat(string id) => new() { ["_meta"] = new JsonObject { ["threadId"] = id } };
@@ -208,6 +217,12 @@ AgentSettingsChecks.Run();
         catch (InvalidOperationException e) when (e.Message == L.Get("SessionRequired")) { return; }
         throw new TestFailureException("错误接受不明确的对话标识");
     }
+    var direct = new AgentBinding("CoDeX", false);
+    try { direct.Require(new()); throw new TestFailureException("直接启动时缺少对话 ID 仍被接受"); }
+    catch (InvalidOperationException e) when (e.Message == L.Get("ThreadRequired")) { }
+    var sharedCodex = new AgentBinding("codex", true);
+    if (sharedCodex.Require(Chat("first")) == sharedCodex.Require(Chat("second")))
+        throw new TestFailureException("显式共享模式未隔离对话");
     var singleAgent = new AgentBinding("client", false);
     var processId = singleAgent.Require(new());
     if (processId != singleAgent.Require(new()) || processId == new AgentBinding("client", false).Require(new()))
@@ -282,12 +297,153 @@ foreach (Guid? before in new Guid?[] { null, Guid.NewGuid(), launchedWindow })
         }
 Console.WriteLine("启动窗口在响应前后消失、替换和原窗挂起检查通过。");
 
+if (ToolCatalog.Validate("list_tasks", new() { ["owner"] = "other" }) == null ||
+    ToolCatalog.Validate("force_end_task", new() { ["taskId"] = Guid.NewGuid().ToString("N") }) != null ||
+    Router.CanEndTask("session:a", "session:a", false, true, false) || Router.CanEndTask("session:a", "session:a", false, false, true) ||
+    Router.CanEndTask("session:a", "pipe:b", true, true, false) || Router.CanEndTask("session:a", "pipe:b", true, false, true) ||
+    !Router.CanEndTask("session:a", "session:a", false, false, false) || !Router.CanEndTask("session:a", "pipe:b", true, false, false) ||
+    Router.CanEndTask("session:a", "session:b", true, false, false) || Router.CanEndTask("session:a", "pipe:b", false, false, false) ||
+    Router.CanEndTask("session:a", null, true, false, false)) throw new TestFailureException("强制结束范围错误");
+
+if (LaunchTarget.HasProfileArgument("\"example --user-data-dir=test\"") ||
+    LaunchTarget.HasProfileArgument("-- --user-data-dir=test") ||
+    !LaunchTarget.HasProfileArgument("--user-\"data\"-dir=\"C:\\Test Profile\""))
+    throw new TestFailureException("浏览器参数边界错误");
+foreach (var arg in new[] { "--user-data-dir=", "--user-data-dir", "--user-data-dir=\" \"", "--user-data-dir=ok --user-data-dir=" })
+{
+    try { LaunchTarget.HasProfileArgument(arg); throw new TestFailureException("空资料目录"); }
+    catch (ArgumentException) { }
+}
+using (var program = LaunchTarget.OpenValidated(Environment.ProcessPath!))
+    if (program.Position != 0) throw new TestFailureException("程序格式检查后流位置错误");
+using (var command = LaunchTarget.OpenValidated(Path.Combine(Environment.SystemDirectory, "cmd.exe"), out bool console))
+using (var gui = LaunchTarget.OpenValidated(Path.Combine(Environment.SystemDirectory, "notepad.exe"), out bool graphicalConsole))
+    if (!console || graphicalConsole || command.Position != 0 || gui.Position != 0)
+        throw new TestFailureException("未按 PE 子系统区分控制台与图形程序");
+{
+    var refs = new DesktopReferences();
+    var client = new WindowTarget(1, 23, 20, Rectangle.Empty, "console", Guid.NewGuid(), []);
+    var hosted = client with { ConsoleHost = new(42, 10) };
+    int Matches(WindowTarget window, int pid) =>
+        refs.List([(window, new JsonObject())], 0, pid)["windows"]!.AsArray().Count;
+    if (Matches(hosted, 23) != 1 || Matches(hosted, 42) != 1 || Matches(hosted, 43) != 0 ||
+        Matches(client, 42) != 0 || Matches(client, 23) != 1)
+        throw new TestFailureException("控制台宿主与客户进程的窗口筛选错误");
+}
+var launchTemp = Directory.CreateTempSubdirectory();
+try
+{
+    string fake = Path.Combine(launchTemp.FullName, "invalid.exe");
+    File.WriteAllText(fake, "text");
+    string library = Path.Combine(launchTemp.FullName, "library.exe");
+    File.Copy(typeof(object).Assembly.Location, library);
+    foreach (var path in new[] { fake, library })
+    {
+        try { LaunchTarget.Validate(path); throw new TestFailureException("接受了无效程序"); }
+        catch (ArgumentException) { }
+    }
+}
+finally { launchTemp.Delete(true); }
+
+// 只把本次启动的测试子进程放入独立作业，不连接正在运行的 MQ。
+[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+static extern bool AssignProcessToJobObject(nint job, nint process);
+static System.Diagnostics.Process StartEndSample() =>
+    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+    {
+        FileName = Environment.ProcessPath!, UseShellExecute = false, CreateNoWindow = true,
+        Arguments = (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet" ?
+            $"\"{System.Reflection.Assembly.GetExecutingAssembly().Location}\" " : "") + "force-end-sample"
+    })!;
+var sampleLayer = Layers.Allocate();
+try
+{
+    using var sample = StartEndSample();
+    try
+    {
+        if (!AssignProcessToJobObject(sampleLayer.Job, sample.Handle)) throw new TestFailureException("测试进程未加入作业");
+        sampleLayer.ProcessCreated = true;
+        Layers.TerminateNow(sampleLayer);
+        if (!sample.WaitForExit(3000) || sample.ExitCode != 0) throw new TestFailureException("测试进程未终止");
+    }
+    finally { if (!sample.HasExited) sample.Kill(); }
+}
+finally { Layers.Release(sampleLayer); }
+try { Layers.TerminateNow(sampleLayer); throw new TestFailureException("已释放的任务仍可终止"); }
+catch (InvalidOperationException e) when (e.Message == L.Get("CloseFailed")) { }
+Console.WriteLine("强制结束范围、作业终止与已释放任务拒绝通过。");
+
+// 在启动前的第一次连接检查卡住请求，模拟忙碌任务。始终返回 false，手动加入本测专用子进程。
+foreach (bool manager in new[] { false, true })
+{
+    using var entered = new ManualResetEventSlim();
+    using var unblock = new ManualResetEventSlim();
+    using var original = new Router(1, () => { entered.Set(); unblock.Wait(10000); return false; });
+    using var cleanup = new Router(1, () => true);
+    var launch = Task.Run(() =>
+    {
+        try
+        {
+            original.Route(new() { ["op"] = "fixture", ["test"] = true, ["owner"] = "pipe:first" }, false, 0);
+            throw new TestFailureException("已断线的启动未被拦截");
+        }
+        catch (IOException ex) when (ex.Message == L.Get("Disconnected")) { }
+    });
+    JsonArray ListTasks() => cleanup.Route(new() { ["op"] = "list_tasks", ["test"] = true, ["owner"] = "pipe:second" }, false, 0)["tasks"]!.AsArray();
+    try
+    {
+        if (!entered.Wait(3000)) { launch.GetAwaiter().GetResult(); throw new TestFailureException("未进入启动检查"); }
+        var id = (string)Layers.List().Single()!;
+        JsonObject Force(int version = 0) => cleanup.Route(manager ? new() { ["op"] = "force_end_task", ["key"] = id, ["version"] = version } :
+            new() { ["op"] = "force_end_task", ["test"] = true, ["owner"] = "pipe:second", ["taskId"] = id }, manager, 0);
+        if (manager)
+        {
+            try
+            {
+                cleanup.Route(new() { ["op"] = "force_end_task", ["key"] = id }, true, 0);
+                throw new TestFailureException("强制结束接受了缺失的确认版本");
+            }
+            catch (InvalidOperationException e) when (e.Message == L.Get("StaleApproval")) { }
+            try
+            {
+                cleanup.Route(new() { ["op"] = "force_end_task", ["key"] = id, ["version"] = -1 }, true, 0);
+                throw new TestFailureException("强制结束接受了失效的确认版本");
+            }
+            catch (InvalidOperationException e) when (e.Message == L.Get("StaleApproval")) { }
+        }
+        if (ListTasks().Count != 0) throw new TestFailureException("列出了其他连接的活跃任务");
+        if (!manager)
+        {
+            try { Force(); throw new TestFailureException("错误结束了其他连接的活跃任务"); }
+            catch (InvalidOperationException e) when (e.Message == L.Get("Unavailable")) { }
+            original.Dispose();
+            if ((string?)ListTasks().Single()?["taskId"] != id) throw new TestFailureException("未列出断线任务");
+        }
+        using var sample = StartEndSample();
+        try
+        {
+            if (!AssignProcessToJobObject(Layers.Tiles[id].Job, sample.Handle)) throw new TestFailureException("测试进程未加入忙碌作业");
+            if ((bool?)Force()["cleanupPending"] != true || !sample.WaitForExit(500) || sample.ExitCode != 0)
+                throw new TestFailureException("强制结束未在忙碌操作退出前终止进程");
+            // 首次强制结束撤销许可，任务版本从 0 变为 1。
+            if ((bool?)Force(1)["cleanupPending"] != true) throw new TestFailureException("重复请求未复用回收任务");
+        }
+        finally { if (!sample.HasExited) sample.Kill(); }
+    }
+    finally { unblock.Set(); launch.GetAwaiter().GetResult(); }
+    if (!SpinWait.SpinUntil(() => Layers.List().Count == 0 && ListTasks().Count == 0, 3000)) throw new TestFailureException("任务未回收");
+}
+Console.WriteLine("管理器强制结束忙碌任务、MCP 断线任务清理和跨连接隔离通过。");
+
 // 宿主直接使用同一组参数规则。协议在路由前阻止无效请求，不访问桌面。
 foreach (var (name, payload) in new[] {
     ("batch", """{"window":"w","steps":[{"action":"set_value","name":"a","value":"first"},{"action":"check_checked","name":"b"}]}"""),
     ("batch", """{"window":"w","steps":[{"action":"set_value","name":"password","value":"a"}]}"""),
     ("batch", """{"window":"w","steps":[{"action":"select","name":"a","window":"other"}]}"""),
     ("wait", """{"window":"w"}"""), ("wait", """{"window":"w","text":"t","state":"missing"}"""),
+    ("force_end_task", """{}"""), ("force_end_task", """{"taskId":"13864"}"""),
+    ("force_end_task", """{"taskId":"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"}"""),
+    ("list_tasks", """{"key":"other"}"""),
     ("ask_user", """{"message":"  "}"""), ("element", """{"element":"e","action":"set_range"}"""),
     ("window", """{"window":"w","action":"set_bounds","y":2}"""), ("screenshot", """{"x":1}"""),
     ("inspect", """{"window":"w","maxDepth":21}"""), ("list_windows", """{"offset":-1}""") })
@@ -839,10 +995,20 @@ try
     if (DesktopOptions.Read(optionsDir.FullName) != null) throw new TestFailureException("接受损坏的配置");
     string copy = Path.Combine(optionsDir.FullName, Guid.NewGuid().ToString("N") + ".exe");
     File.Copy(Path.Combine(AppContext.BaseDirectory, "MQVirtualDesktop.Host.exe"), copy);
+    // 随机路径从未登记，显式启动仍应通过。创建进程前保持文件锁。
+    using (AllowedApps.OpenForStart(copy, false, null))
+    {
+        try { using var writer = File.OpenWrite(copy); throw new TestFailureException("启动前文件可被改写"); }
+        catch (IOException) { }
+    }
     var registered = AllowedApps.Inspect(copy);
-    using (AllowedApps.Verify(registered, true)) { }
+    try { using var denied = AllowedApps.VerifyAuto(registered); throw new TestFailureException("未勾选应用自启动"); }
+    catch (InvalidOperationException e) when (e.Message == L.Get("AppChanged")) { }
+    registered = registered with { Auto = true };
+    using (AllowedApps.VerifyAuto(registered)) { }
     using (var modified = File.Open(copy, FileMode.Append)) modified.WriteByte(0);
-    try { using var changed = AllowedApps.Verify(registered, true); throw new TestFailureException("接受发生变化的文件"); }
+    using (AllowedApps.OpenForStart(copy, false, registered.Hash)) { }
+    try { using var changed = AllowedApps.VerifyAuto(registered); throw new TestFailureException("接受发生变化的文件"); }
     catch (InvalidOperationException e) when (e.Message == L.Get("AppChanged")) { }
 }
 finally { optionsDir.Delete(true); }

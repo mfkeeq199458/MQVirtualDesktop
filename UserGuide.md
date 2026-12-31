@@ -6,7 +6,7 @@ Open a Windows child session to test trusted applications. You can use the mouse
 
 ## First manual start
 
-1. Use Windows x64 with the desktop experience, Windows child sessions enabled, the local RDP ActiveX control and .NET 10 Desktop Runtime. To build from source, install the .NET 10 SDK, double-click `一键编译.cmd` in the project root and open `build\MQVirtualDesktop`. Keep the program files together.
+1. Use Windows x64 with the desktop experience, Windows child sessions enabled and the local RDP ActiveX control. The portable package includes .NET 10 Desktop Runtime. For other builds, install the runtime separately. To build from source, install the .NET 10 SDK, double-click `一键编译.cmd` in the project root and open `build\MQVirtualDesktop`. Keep the program files together.
 2. **Save your work on the main desktop.** Both sessions share the account, files, network and some single-instance apps. Services and scheduled tasks can still start apps even when ordinary startup entries are skipped.
 3. For startup issues, open **Connection diagnostics** or run `./MQVirtualDesktop.exe doctor`. Raycast may exit on the main desktop.
 4. Double-click `MQVirtualDesktop.Host.exe`. Review the shared account notice, choose whether to start automatically next time and start the desktop. Subsequent launches try to restore the existing desktop first. Select a language in Settings and restart to apply it. The client also accepts `MQVD_LANGUAGE` set to `en` or `zh`.
@@ -22,7 +22,7 @@ The default resolution follows the primary display at sign-in. A custom size app
 ## Use the manager
 
 - The interactive desktop opens when ready. Use the toolbar for full screen, mode, settings or AI handoff. After closing the window, check the tray or query session status.
-- **Apps** registers a local GUI executable for manual or AI launch. Automatic startup requires an explicit opt-in. MQ verifies the file hash and skips apps already running under the same name in the parent session. Register updated executables again. Windows services, scheduled tasks and direct desktop launches operate independently.
+- **Apps** controls automatic launch at sign-in. Only checked entries with a matching path and hash start automatically. An existing process of the same name in either session skips automatic launch. After an update, add and enable the app again. Manual and AI launches can use any local executable regardless of the list, hash or process name. Use **Run another app** or a saved shortcut for manual launches.
 - **Sign out desktop** requests sign-out directly from Windows after confirmation. If the host or manager freezes, double-click `注销桌面.cmd` or run `./MQVirtualDesktop.Host.exe emergency-signout`. Check the session number and save your work first.
 - Select **Hand over to AI and copy command** on the toolbar or **Copy command** in the manager, paste the instructions into a configured AI chat and add the task. **Copy task command** is available while an area is free. These buttons replace the main clipboard contents with that fixed text. You decide when to send the message.
 - Tabs show area numbers and short application names. Ctrl+Tab and Ctrl+Shift+Tab cycle through open tabs and **Overview**. Ctrl+1 through Ctrl+4 select an area. Closing a tab hides it while its apps keep running. Select its card in **Overview** to reopen it.
@@ -55,33 +55,31 @@ Captured in version 1.0.0 on Windows 10 x64 build 19044, using the Chinese inter
 
 ## Connect an AI agent (optional)
 
-Add a trusted client under **Settings → AI integration** and restart its MCP server. The updated catalog should list 23 tools. Give the AI a task and the full path of a registered app or local folder. Release manual control if active. Skills and Python are optional. The client handles model access. MQ uses local stdio and named pipes.
+Select **Settings → Copy MCP configuration**. Ask a trusted agent to register the copied JSON as a local stdio server named `mqvirtualdesktop` in its own format, then reload the MCP configuration. The updated catalog should list 25 tools. Give the AI a task and the full path of a local app or local folder. Release manual control if active. Skills and Python are optional. The client handles model access. MQ uses local stdio and named pipes.
 
 **License restriction.** The custom MIT + NO CLAUDE license prohibits giving Claude access to read, analyze, invoke or control this project, including through another client or proxy. Upgrading leaves third-party configuration files untouched. If you previously connected Claude Code, remove the `mqvirtualdesktop` entry in that client and reload its configuration.
 
-**Manage access.** Codex and OpenCode v2 default to user configuration files. For project files, custom locations, generic or shared templates, use **Choose file**. **Refresh** checks only the selected file for the `mqvirtualdesktop` entry. Configured status does not indicate a running client or an enabled service.
+**Upgrading:** If your client uses `mcp --codex` or `mcp --dedicated`, replace it with `mcp` and reload the MCP configuration. Keep `--shared` for shared processes.
 
-The manager remembers your last client and each template's custom file path. If the configuration points to another installation or an unavailable executable, compare both paths and use **Update path**. This keeps the existing arguments. Direct removal is disabled for another installation.
+The button copies only `command` and `args` for the current installation. The manager does not read or write client configuration files. After moving MQ, copy the new path and update the client. To disconnect, remove `mqvirtualdesktop` in the client.
 
-**Backups.** Replacing an existing file creates a sibling `filename.mq-randomID.bak`. Verify its path in the confirmation dialog. Backups may contain secrets. Keep them out of version control and do not share them. If a concurrent edit is reported, pause other edits, compare the backup with the current file and merge the changes before reloading. Delete backups when no longer needed.
-
-**Remove access.** Select the same file, click **Remove** and confirm the path. This removes only the MQ entry. Installed clients, chats and running tasks remain intact. Reload the client configuration. Handle other scopes separately. The editor supports UTF-8 JSON, JSONC and standalone Codex TOML sections with parent tables, multiline arguments and additional fields. For complex TOML, conflicts or external changes, refresh and review or edit manually. You can still copy the template.
-
-Adapt the path below for clients using `mcpServers`. The manager also provides an example for [OpenCode v2](https://opencode.ai/docs/mcp-servers/). Templates describe configuration formats. Individual clients have not been verified.
+For manual setup with `mcpServers`, place the copied object under `mqvirtualdesktop`, for example:
 
 ```json
 {"mcpServers":{"mqvirtualdesktop":{"command":"C:\\Tools\\MQVirtualDesktop\\MQVirtualDesktop.exe","args":["mcp"]}}}
 ```
 
-- **Separate process per chat.** Use `mcp` or the compatible `mcp --dedicated`. The first conversation ID is pinned. Without an ID the process owns one task and must serve only one chat. When it exits, take over or end the retained task in the manager. A new process cannot resume it.
+- **Force end.** In the manager, select a task and confirm **Force end** below its preview. This revokes manual control and terminates the task’s entire Windows job without waiting for a window review. Unsaved changes are lost. A working host and agent connection is required. External processes outside the job are unaffected.
+- **MCP cleanup.** `list_tasks` shows your conversation’s tasks and disconnected tasks without session IDs. Verify `app`, `slot`, `detached` and `launchPids` (recorded at launch, not a live inventory). When authorized to discard a task, call `force_end_task` with `{"taskId":"<ID from list_tasks>"}`, never a PID or slot. If `cleanupPending` is true, list again until the task disappears. If `canEnd=false`, manual control or privacy protection requires confirmation in the manager. Check `cleanupError` before retrying. If `clipboardConflict=true`, check and clear the child session clipboard manually.
+- **Separate process per chat.** Use `mcp`. The first conversation ID is pinned. Without an ID the process owns one task and must serve only one chat. When it exits, a new process cannot resume the retained task, but can list and forcibly end it.
 - **Shared process.** Use `mcp --shared`. The client must send a stable string unique to each chat in `params._meta` on every `tools/call`. MQ prefers `mqvirtualdesktop/sessionId` over `threadId`. A bare `sessionId` is rejected in shared mode. Chats that send the same ID share a task. Never supply IDs through model arguments. Without IDs, use separate processes. Shared requests run sequentially.
-- **Resume.** Dedicated processes also accept `sessionId`. Keep the parent process name, `clientInfo.name`, ID field and value unchanged. After the previous connection closes, call `list_windows` then `inspect`. Settings lists bound tasks only. Client names are self-reported labels.
-- **Codex.** Keep the following configuration. Direct launches by `codex.exe` also use strict binding with the original thread GUID by default. Use one process per chat.
+- **Resume.** Dedicated processes also accept `sessionId`. Keep the parent process name, `clientInfo.name`, ID field and value unchanged. After the previous connection closes, call `list_windows` then `inspect`. Client names in the main task list are labels for identification only.
+- **Codex.** Use the same `mcp` command. Direct launches by `codex.exe` use strict binding with the original thread GUID by default. Use one process per chat.
 
 ```toml
 [mcp_servers.mqvirtualdesktop]
 command = 'C:\Tools\MQVirtualDesktop\MQVirtualDesktop.exe'
-args = ["mcp", "--codex"]
+args = ["mcp"]
 ```
 
 To use the optional skill, copy the project's `skills\mqvirtualdesktop` folder to your Codex skills directory. Check and back up any existing copy first. Building MQ does not register the skill or the MCP server. Invoke `$mqvirtualdesktop` in a conversation and describe your task.
@@ -102,9 +100,10 @@ If the client supplies stable IDs, resume the original conversation after a disc
 
 Use the current Windows identity by default. Alternative credentials are under Settings, in the advanced section. Settings and application registrations are stored in `desktop-options.json` and `allowed-apps.json` under `%LOCALAPPDATA%\MQVirtualDesktop`.
 
+- **MCP sign-in.** If Windows authentication fails during startup from `launch` or `ensure_ready` and the child session is free, Windows prompts once on the local PC. Use the current account only. MQ neither reads saved credentials nor saves this password. Cancel unexpected prompts. Never send passwords in chat. On `Starting`, poll `status` until `ready=true` before submitting work. Do not automatically retry a cancelled sign-in.
 - **Manual sign-in** accepts only the current account. The password is saved under `MQVirtualDesktop/child-session` in Windows Credential Manager only after explicit consent and a verified successful login. Sign-in options allow using saved credentials, a single fallback on a confirmed authentication failure with a free child session, or removal of saved credentials.
 - **Interrupted startup.** Cancellation may have to wait for sign-in to finish. If only sign-out is available, verify the session, sign out, close the host and choose **Restore interrupted startup changes** in Settings. Keep recovery files intact if a conflict is reported. Do not manually delete startup entries or `agent.pending`.
-- **Main desktop app conflict.** Pause tasks and check both sessions if DingTalk or Raycast changes state. The same-name check only applies to launches requested through MQ.
+- **Main desktop app conflict.** Pause tasks and check both sessions if DingTalk or Raycast changes state. The same-name check only applies to automatic launches at sign-in.
 - **Operation in progress.** Wait for input or preview work to finish before resuming. Check recent operations and the screen before repeating a request.
 - **Desktop unavailable.** Run `.\MQVirtualDesktop.exe status` in the program directory. The child session may outlive the host. A saved `host.json` alone does not prove that a session is live. Check the session number and save work before using `注销桌面.cmd`.
 - **End a task.** Save your work and review the processes and windows. Ending a task stops all its processes. Review the list again if it changes or confirmation expires. Signing out closes every app in the child session.
@@ -114,14 +113,14 @@ Use the current Windows identity by default. Alternative credentials are under S
 
 ### Launch and find windows
 
-- Before signing in, `launch` checks that the folder exists or that the program path is valid and registered. Local folders accept Windows short paths and trailing backslashes. Read the actual location with `inspect`.
+- Before signing in, `launch` checks that the folder exists or that the local executable path is valid. Local folders accept Windows short paths and trailing backslashes. Read the actual location with `inspect`.
 
-- `status` checks the environment without signing in or requiring a task. It returns `state`, `ready`, `next` and `warning`. `Available` means startup is possible. `Connected` with `ready=true` means the desktop is verified. The agent still checks app registration and task state.
+- `status` checks the environment without signing in or requiring a task. It returns `state`, `ready`, `next` and `warning`. `Available` means startup is possible. `Connected` with `ready=true` means the desktop is verified. The agent still checks the launch target and task state.
 - `HostMissing` means a Windows child session remains without an active host. Starting again cannot restore its tasks. Check ownership and unsaved work before using **Sign out desktop**.
 - Use `ensure_ready` to prepare the desktop alone or call `launch` directly for new work. When idle, MQ attempts to start the tray host with the current Windows account, the configured resolution and a supported layout. It skips ordinary startup entries. Configured automatic apps may still run. The manager can stay closed.
 - Preparation waits about 20 seconds. An explicit `Starting` reply means no app request was submitted. Poll `status` until ready before submitting it. If the outcome is uncertain, use `list_windows` and `inspect` first. Follow the returned advice for manual control, a locked desktop, failed sign-in or pending recovery.
 - To browse a local folder requested by the user, call `launch` with just `{"folder":"C:\\Reports"}`. Omit `command` and `args`. The task hosts a Windows Explorer folder view. Use an absolute drive path of up to 2048 UTF-16 code units. Navigation stays in the initial folder and its local subfolders. Links, mount points and network paths are refused. File operations still use the current account's permissions. Use Alt+Up to go up one level within the starting folder. Call `inspect` with the latest window reference and `document=true` to read `document.location` and `document.selectedCount`. A normal `explorer.exe` launch may hand off to a window outside the job. The task cannot adopt it.
-- The first `launch` assigns the task. Pass the absolute path of a local Windows GUI executable registered in **Apps** as `command`. UNC paths, device paths, mapped network drives and user-specified `user-data-dir` arguments are rejected. Recognized Chromium and Electron applications get per-task profiles. Check the actual window and PID before continuing. Check `windowState` and `activeProcesses`. A launcher may exit while its child process is starting. Verify any handoff to another instance.
+- The first `launch` assigns the task. Pass the absolute path of a local Windows executable as `command`. UNC paths, device paths, and mapped network drives are rejected. Recognized Chromium and Electron applications get per-task profiles unless you supply `user-data-dir`. Check the actual window and PID before continuing. Check `windowState` and `activeProcesses`. A launcher may exit while its child process is starting. Verify any handoff to another instance.
 - Use `wait_window` to wait for `appeared` or `responsive`. Filter by `pid` or `query`, or pass an existing `window` alone. A search refreshes references. Use `state="closed"` with the original `window` to check for closure. Hiding and minimizing leave the original window open. The default timeout is 5000 ms, with a range of 0 to 20000. Check ownership and processes before retrying after `timeout`, `unknown` or `exited_or_forwarded`.
 - `list_windows` returns verified visible windows. Optionally restrict results by `pid` or use `query` for a case-insensitive substring in the title or process name. Keep filters unchanged across pages. Request the next page with `offset` set to the returned `nextOffset`. Each page replaces earlier references. Check `expiresInMs` for their remaining lifetime. Use `window` with `focus`, `raise`, `fit` or `set_bounds`. The latter requires `x`, `y`, `width` and `height` together. List again after moving a window.
 

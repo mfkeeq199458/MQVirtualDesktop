@@ -49,7 +49,7 @@ static class ToolCatalog
             bool nonblank = key is "observation" or "container" or "subtree" or "message" or "query" or "command" or "folder" or "window" or "element" or "keys" || name is "wait" or "scroll_find";
             field["pattern"] = nonblank ? @"^(?=[\s\S]*\S)[^\u0000]+$" : @"^[^\u0000]*$";
             if (nonblank || name == "type") field["minLength"] = 1;
-            if (key == "observation")
+            if (key is "observation" or "taskId")
             {
                 field["pattern"] = "^[0-9a-f]{32}$";
                 field["minLength"] = 32;
@@ -63,8 +63,10 @@ static class ToolCatalog
         }
         ToolRules.Describe(name, schema);
         var tool = new JsonObject { ["name"] = name, ["description"] = L.Get(description), ["inputSchema"] = schema };
-        if (name is "status" or "screenshot" or "wait_stable" or "list_windows" or "inspect" or "wait" or "wait_window" or "capabilities")
+        if (name is "list_tasks" or "status" or "screenshot" or "wait_stable" or "list_windows" or "inspect" or "wait" or "wait_window" or "capabilities")
             tool["annotations"] = new JsonObject { ["readOnlyHint"] = true };
+        if (name == "force_end_task")
+            tool["annotations"] = new JsonObject { ["readOnlyHint"] = false, ["destructiveHint"] = true };
         return tool;
     }
 
@@ -84,6 +86,11 @@ static class ToolCatalog
     [
         Tool("status", "DesktopStatus"),
         Tool("ensure_ready", "EnsureReady"),
+        Tool("list_tasks", "ListTasks"),
+        Tool("force_end_task", "ForceEndTool", new JsonObject
+        {
+            ["taskId"] = Property("string", "ForceTaskId")
+        }, "taskId"),
         Tool("screenshot", "Screenshot"),
         Tool("capabilities", "Capabilities",
             new JsonObject { ["probeCapture"] = Property("boolean", "ProbeCapture") }),
