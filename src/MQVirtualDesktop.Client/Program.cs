@@ -14,7 +14,7 @@ static class Program
             switch (args.FirstOrDefault())
             {
                 case "verify-stdio": Mcp.Run(testing: true); return 0;
-                case "verify-codex": Mcp.Run(testing: true, verifyCodex: true); return 0;
+                case "verify-session" or "verify-codex": Mcp.Run(testing: true, verifySession: true); return 0;
                 case "mcp" when args is [_] or [_, "--shared" or "--compact"] or
                     [_, "--shared", "--compact"] or [_, "--compact", "--shared"]:
                     Mcp.Run(shared: args.Contains("--shared"), compact: args.Contains("--compact"));

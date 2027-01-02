@@ -22,7 +22,7 @@ You need Windows x64, local RDP ActiveX and support for Windows child sessions. 
 
 1. From the [latest stable release](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest), download the ZIP ending in **`-win-x64.zip`** and `SHA256SUMS.txt`. The `-source.zip` archive contains the source code.
 2. In PowerShell, run `Get-FileHash -Algorithm SHA256 .\filename.zip` with the actual ZIP name. Compare the hash with the entry for that file in the manifest. Once they match, extract the entire ZIP.
-3. **For manual use**, open `MQVirtualDesktop.Host.exe`, choose whether to start automatically next time and select **Start desktop**. No AI client is required. **For Codex**, go straight to the next section. The test desktop starts on demand.
+3. **For manual use**, open `MQVirtualDesktop.Host.exe`, choose whether to start automatically next time and select **Start desktop**, then **Control** once connected. No AI client is required. **For Codex**, go straight to the next section. The test desktop starts on demand.
 
 If Windows child sessions are disabled, choosing **Allow and continue** in the local prompt changes a system setting and may require administrator approval. Cancelling stops this attempt. With MCP, the AI must explain the change and obtain consent for this attempt before calling `enable_child_sessions`, then wait for local confirmation. The tool starts no application. The setting stays enabled after MQ exits.
 
@@ -57,7 +57,7 @@ First, ask Codex to check the MCP connection without signing in to the test desk
 
 > Use mqvirtualdesktop to open `C:\Tools\MQVirtualDesktop\images` on the test desktop. Select all items in the file list. Use `inspect(document=true)` to verify the folder path and selection count. Report both values and finish the task normally. Do not open or modify any files.
 
-**Expected result** — In a fresh copy of the 1.0.3 portable build, `document.location` should point to that `images` folder and `document.selectedCount` should be **4**. The source tree contains a different number of images.
+**Expected result** — In a fresh copy of the 1.0.4 portable build, `document.location` should point to that `images` folder and `document.selectedCount` should be **4**. The source tree contains a different number of images.
 
 For a first GUI test, ask Codex to launch your app, report which buttons in its settings window are enabled or disabled, and close the window without saving changes.
 
@@ -79,7 +79,7 @@ For a first GUI test, ask Codex to launch your app, report which buttons in its 
 
 ## Connect an AI client (optional)
 
-For other clients, choose **Settings → Copy MCP configuration** in MQ and give the JSON to a trusted client, or [configure the client manually](UserGuide.md#connect-an-ai-agent-optional). Specify a local executable or folder by full path. Enable automatic startup separately in **Apps**.
+For other clients, choose **Settings → MCP → Copy MCP configuration** in MQ and give the JSON to a trusted client, or [configure the client manually](UserGuide.md#connect-an-ai-agent-optional). Specify a local executable or folder by full path. Enable automatic startup separately in **Settings → Apps → Allowlist**.
 
 Use `MQVirtualDesktop.exe mcp` for one process per conversation. A shared process uses `mcp --shared` and requires a unique `threadId` or `mqvirtualdesktop/sessionId` for each conversation on every call. Both modes expose 27 tools by default. Clients supporting conditional schemas can append `--compact` for 18 tools.
 
@@ -90,7 +90,7 @@ Use `MQVirtualDesktop.exe mcp` for one process per conversation. A shared proces
 
 ## Save and exit
 
-Minimize to step away. After saving, choose **Exit** in the tray to close tasks normally and sign out the test desktop. **Sign out desktop** in the manager is separate. If the host stops responding or exits unexpectedly, verify the session number before using `注销桌面.cmd`.
+Closing the manager keeps MQ running. Save your work and select **Quit app** for normal exit. For a verified session conflict, the manager shows **Sign out desktop** at the top right. Confirming closes all apps in that child session.
 
 An MCP-created desktop closes after the last `finish_task` when no user window or blocker remains. Disconnected clients have 15 seconds to reconnect. User-created desktops never sign out automatically when MCP disconnects.
 

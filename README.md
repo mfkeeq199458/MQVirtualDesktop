@@ -24,7 +24,7 @@ Windows MCP server for computer use, desktop automation and GUI testing. [Read i
 
 1. 在[最新正式版](https://github.com/mfkeeq199458/MQVirtualDesktop/releases/latest)下载文件名以 **`-win-x64.zip`** 结尾的程序包和 `SHA256SUMS.txt`。`-source.zip` 是源码包。
 2. 在 PowerShell 中运行 `Get-FileHash -Algorithm SHA256 .\文件名.zip`，把文件名替换为实际下载的名称。核对清单中同名文件的哈希值，确认一致后完整解压。
-3. **手动试用**时，双击 `MQVirtualDesktop.Host.exe`，选择是否自动启动，再点“启动桌面”。手动操作无需 AI 客户端。**使用 Codex** 时，直接按下节配置即可，测试桌面会按需启动。
+3. **手动试用**时，双击 `MQVirtualDesktop.Host.exe`，选择是否自动启动，再点“启动桌面”，连接后点“操作”。手动操作无需 AI 客户端。**使用 Codex** 时，直接按下节配置即可，测试桌面会按需启动。
 
 若 Windows 子会话已禁用，在本机提示中选择“允许并继续”会更改系统设置，可能需要管理员确认。取消即停止本次启动。通过 MCP 使用时，AI 必须先解释影响、取得本次明确同意，再调用 `enable_child_sessions` 并等待本机确认。该工具不会启动应用。退出 MQ 后系统设置保留。
 
@@ -59,7 +59,7 @@ args = ["mcp"]
 
 > 用 mqvirtualdesktop 在测试桌面打开 `C:\Tools\MQVirtualDesktop\images`，全选文件列表中的项目。通过 `inspect(document=true)` 核对实际路径和选中数量，报告结果后正常结束本次任务。不要打开或修改文件。
 
-**预期结果**　全新解压的 1.0.3 便携包中，`document.location` 应指向该 `images` 文件夹，`document.selectedCount` 应为 **4**。源码目录的图片数量不同。
+**预期结果**　全新解压的 1.0.4 便携包中，`document.location` 应指向该 `images` 文件夹，`document.selectedCount` 应为 **4**。源码目录的图片数量不同。
 
 验证通过后，可以让 Codex 做一次 GUI 测试。例如让它打开待测程序，列出设置窗口中可用和禁用的按钮，然后关闭窗口，不保存任何更改。
 
@@ -81,7 +81,7 @@ args = ["mcp"]
 
 ## 接入 AI（可选）
 
-接入其他客户端时，在 MQ 的“设置”中点“复制 MCP 配置”，将 JSON 交给可信的 AI 客户端，或按[使用说明](使用说明.md#接入-ai可选)手动配置。可直接指定本地程序或文件夹的完整路径。需要自启动时，在“应用”中添加并勾选。
+接入其他客户端时，在 MQ 的“设置 → MCP 接入”中点“复制 MCP 配置”，将 JSON 交给可信的 AI 客户端，或按[使用说明](使用说明.md#接入-ai可选)手动配置。可直接指定本地程序或文件夹的完整路径。需要自启动时，在“设置 → 应用管理 → 白名单”中添加并勾选。
 
 通用入口为 `MQVirtualDesktop.exe mcp`。默认每个对话独立启动进程。共享进程使用 `mcp --shared`，要求客户端逐次提供每个对话唯一的 `threadId` 或 `mqvirtualdesktop/sessionId`。默认提供 27 项工具，支持条件参数的客户端可追加 `--compact`（18 项）。
 
@@ -92,7 +92,7 @@ args = ["mcp"]
 
 ## 保存和退出
 
-暂时离开请最小化窗口。保存工作后，右键托盘选“退出”可正常关闭任务并注销测试桌面。管理器的“注销桌面”仍为独立操作；宿主无响应或意外退出时才使用 `注销桌面.cmd`，请先核对会话号。
+关闭管理器后 MQ 仍在后台运行。保存工作后选择“退出应用”可正常退出。检测到会话冲突并核实子会话后，管理器右上角会显示“注销桌面”。确认后会关闭该子会话内的所有程序。
 
 MCP 创建的桌面在最后一方调用 `finish_task` 且没有用户窗口或阻塞后自动收尾。进程断线后有 15 秒重连时间。用户创建的桌面不会因 MCP 断开而自动注销。
 

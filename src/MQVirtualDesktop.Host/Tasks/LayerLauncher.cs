@@ -9,9 +9,6 @@ static class LayerLauncher
 {
     const uint CreateSuspended = 0x4, CreateNewConsole = 0x10;
 
-    internal static string ProfileArguments(string name, string key, string root, string args) =>
-        $"--user-data-dir=\"{Path.Combine(root, "profiles", $"{name}-{key}")}\" --no-first-run {args}";
-
     // 启动画面可能在最后一次轮询后消失，甚至由同句柄的新窗口接替。
     // 只有响应探测前后都属于原实例，才能报告窗口已经出现或可响应。
     internal static string? ProbeWindow(Guid instance, Func<Guid?> current, Func<bool> responsive)
@@ -27,10 +24,6 @@ static class LayerLauncher
         // 申请区域到执行之间文件可能已变化，启动前再次核对。
         using var verified = LaunchTarget.OpenValidated(exe, out bool console);
         var name = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
-        if ((name is "chrome" or "msedge" or "brave" or "chromium" or "vivaldi" || IsElectron(exe)) && !LaunchTarget.HasProfileArgument(args))
-            args = ProfileArguments(name, layer.Key,
-                Common.Testing ? TestSamples.Root(SessionLink.LaunchId) : Common.DataDir, args);
-
         var before = AppWindows(layer).Select(Containment.Instance).ToHashSet();
         var si = new STARTUPINFO
         {
@@ -49,6 +42,7 @@ static class LayerLauncher
         guard();
         if (!Common.Testing && !LocalSession.Unlocked(SessionLink.Parent))
             throw new InvalidOperationException(L.Get("Unavailable"));
+        AppLists.RequirePermitted(verified.Name);
         layer.Actions.Sending();
         if (!CreateProcess(application, commandLine, 0, 0, false, CreateSuspended | CreateNewConsole, 0, null, ref si, out var pi))
             throw new InvalidOperationException(L.Format("LaunchFailed", Path.GetFileName(exe), Marshal.GetLastWin32Error()));
@@ -123,18 +117,6 @@ static class LayerLauncher
     }
 
     // Electron 程序的资源可能位于版本子目录中。
-    static bool IsElectron(string exe)
-    {
-        var home = Path.GetDirectoryName(exe) ?? "";
-        try
-        {
-            return Directory.EnumerateDirectories(home, "*", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint })
-                .Prepend(home).Select(d => Path.Combine(d, "resources"))
-                .Any(r => File.Exists(Path.Combine(r, "app.asar")) || Directory.Exists(Path.Combine(r, "app")));
-        }
-        catch { return false; }
-    }
-
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct STARTUPINFO
     {

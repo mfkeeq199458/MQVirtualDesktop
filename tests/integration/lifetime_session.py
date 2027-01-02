@@ -26,8 +26,14 @@ def main():
     require(os.name == 'nt' and exe.is_file() and exe.with_name('MQVirtualDesktop.Host.exe').is_file(), 'Missing build pair')
     data = Path(os.environ['LOCALAPPDATA']) / 'MQVirtualDesktop'
     apps = data / 'allowed-apps.json'
-    if apps.exists():
-        require(not any(item.get('Auto') for item in json.loads(apps.read_bytes())), 'Automatic apps configured')
+    if (data / 'apps.json').exists():
+        lists = json.loads((data / 'apps.json').read_bytes())
+        require(not lists['block'] and not any(item.get('auto') for item in lists['allow']), 'App rules configured')
+    else:
+        blocked = data / 'blocked-apps.txt'
+        require(not blocked.exists() or not blocked.read_bytes().strip(), 'Blocked apps configured')
+        if apps.exists():
+            require(not any(item.get('Auto') for item in json.loads(apps.read_bytes())), 'Automatic apps configured')
 
     def doctor():
         report = json.loads(subprocess.check_output([exe, 'doctor'], timeout=15))

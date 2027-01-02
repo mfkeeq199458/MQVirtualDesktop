@@ -30,8 +30,7 @@ sealed partial class Inspector
         };
         if (!allowed || (bool?)node["enabled"] != true || (bool?)node["password"] != false ||
             (bool?)node["offscreen"] != false || node["bounds"] == null || (bool?)node["identityTruncated"] == true ||
-            node["runtimeId"] is not JsonArray { Count: > 0 } || prior != null && !SameElement(node, prior) ||
-            BatchRules.Restricted($"{node["name"]} {node["automationId"]} {node["className"]}"))
+            node["runtimeId"] is not JsonArray { Count: > 0 } || prior != null && !SameElement(node, prior))
             throw new InvalidOperationException(L.Get("BatchUnsafe"));
         return node;
     }

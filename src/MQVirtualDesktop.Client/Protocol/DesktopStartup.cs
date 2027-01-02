@@ -49,11 +49,10 @@ internal sealed record DesktopStartup(string State, string Next, string? Launch 
             if (report.State == "ChildSessionsDisabled")
                 return File.Exists(HostPath) ? new(report.State, report.Advice) : Blocked("MissingHost", "MissingHost");
             if (report.CanStart && !File.Exists(HostPath)) return Blocked("MissingHost", "MissingHost");
-            if (report.CanStart && report.Warning is string warning) return new("Warning", warning);
             return new(report.State, L.Get(report.CanStart ? "DesktopAvailable" : "DesktopReady"),
-                report.VerifiedLaunch, report.Warning);
+                report.VerifiedLaunch);
         }
-        return new(report.State, report.Advice, Warning: report.Warning);
+        return new(report.State, report.Advice);
     }
 
     static string HostPath => Path.Combine(AppContext.BaseDirectory, "MQVirtualDesktop.Host.exe");

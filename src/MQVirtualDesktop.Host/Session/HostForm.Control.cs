@@ -18,18 +18,15 @@ public sealed partial class HostForm
         catch (Exception ex) { MessageBox.Show(ex.Message, Text); }
     }
 
-    void OpenSignOut(object? sender, EventArgs e) => Open("emergency-signout");
 
     void ConfigureToolbar()
     {
-        toolbar.Items.Add(L.Get("Apps"), null, (_, _) => Open("manage apps"));
-        toolbar.Items.Add(L.Get("ForAI"), null, (_, _) => { HideControl(true); Open("manage ai"); });
-        toolbar.Items.Add(L.Get("Mode"), null, (_, _) => { HideControl(true); Open("manage mode"); });
+        toolbar.Items.Add(L.Get("ReleaseDesktop"), null, (_, _) => HideControl(true));
         full.Text = L.Get("DeskFull");
         full.Click += (_, _) => ToggleFull();
         toolbar.Items.Add(full);
         toolbar.Items.Add(L.Get("Settings"), null, (_, _) => Open("manage settings"));
-        toolbar.Items.Add(L.Get("SignOut"), null, OpenSignOut).Alignment = ToolStripItemAlignment.Right;
+        toolbar.Items.Add(L.Get("ExitApp"), null, ExitFromTray).Alignment = ToolStripItemAlignment.Right;
         Controls.Add(toolbar);
         _rdp.BringToFront();
     }

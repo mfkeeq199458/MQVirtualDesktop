@@ -69,7 +69,15 @@ class DeskWindow : Window
                 panel.UpdateLayout();
                 if (panel.RenderSize.Width > size.Width || panel.RenderSize.Height > size.Height) return 1;
             }
-            return home.StartButton.ActualWidth >= 80 && home.Modes.ActualHeight >= 75 &&
+            if (home.StartButton.ActualWidth < 80) return 1;
+            // 模式选项位于设置抽屉内，打开后再按最小窗口测量。
+            home.OptionButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            var settings = (FrameworkElement)home.Content;
+            var minimum = new System.Windows.Size(home.MinWidth, home.MinHeight);
+            settings.Measure(minimum);
+            settings.Arrange(new Rect(minimum));
+            settings.UpdateLayout();
+            return home.Modes.ActualHeight >= 75 && home.AppsButton.ActualWidth > 0 &&
                 manual.Entry.ActualWidth >= 160 && manual.ViewArea.ActualHeight >= 145 && startup.Apply.ActualWidth >= 65 ? 0 : 1;
         }
         finally { startup.Close(); manual.Close(); home.Close(); }

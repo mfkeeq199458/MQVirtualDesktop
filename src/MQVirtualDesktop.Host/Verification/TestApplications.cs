@@ -29,7 +29,7 @@ static class TestApplications
         var prefs = new { download = new { default_directory = directory, prompt_for_download = false } };
         Write(Path.Combine(profile, "Preferences"), JsonSerializer.Serialize(prefs));
         Write(file, TestSamples.BrowserPage(layer.Key));
-        return (browser, $"{TestSamples.BrowserOptions} --force-renderer-accessibility --window-size=1080,780 \"{new Uri(file).AbsoluteUri}\"", null);
+        return (browser, $"--user-data-dir=\"{Path.GetDirectoryName(profile)}\" --no-first-run {TestSamples.BrowserOptions} --force-renderer-accessibility --window-size=1080,780 \"{new Uri(file).AbsoluteUri}\"", null);
     }
 
     static void Write(string file, string text)

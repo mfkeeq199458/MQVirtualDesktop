@@ -84,7 +84,7 @@ static class Frames
             status[phase] = true;
             if (Ready() != null) throw new TestFailureException("调整布局期间继续取图");
             task["private"] = true;
-            try { Ready(); throw new TestFailureException("调整期间忽略隐私接管"); }
+            try { Ready(); throw new TestFailureException("调整期间忽略旧版 private 标志"); }
             catch (IOException) { }
             task["private"] = false;
             status.Remove(phase);

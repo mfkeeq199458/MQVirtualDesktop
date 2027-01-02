@@ -48,10 +48,6 @@ static class DoctorChecks
             Doctor.HostMissing("occupied", "absent", "absent", "unreadable") ||
             Doctor.HostMissing("occupied", "absent", "absent", "online"))
             throw new TestFailureException("误判子会话的宿主状态");
-        if (Doctor.WarningFor([new("Raycast", "absent", 0)]) != null ||
-            Doctor.WarningFor([new("Raycast", "present", 0)]) != L.Get("DoctorRaycast") ||
-            Doctor.WarningFor([new("Raycast", "unknown", 0)]) != L.Format("DoctorResidentUnknown", "Raycast") + "\n" + L.Get("DoctorRaycast"))
-            throw new TestFailureException("常驻程序风险提醒错误");
         var launch = Guid.NewGuid().ToString("N");
         var host = new JsonObject { ["pid"] = 9, ["started"] = 120L, ["agentPid"] = 42, ["agentStarted"] = 123L,
             ["launchId"] = launch, ["parentSession"] = 1, ["childSession"] = 2, ["state"] = "logged-in",

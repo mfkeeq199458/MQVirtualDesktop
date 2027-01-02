@@ -36,6 +36,8 @@
 MQVirtualDesktop-????????-??????.json
 host.json
 allowed-apps.json
+blocked-apps.txt
+apps.json
 desktop-options.json
 agent-files.json
 agent.pending

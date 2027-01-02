@@ -62,7 +62,7 @@ foreach ($framework in $runtime) {
         Copy-Item "$path/THIRD-PARTY-NOTICES.TXT" "$out/ThirdParty/$pack-NOTICES.txt"
     }
 }
-foreach ($file in 'LICENSE','注销桌面.cmd','MQVirtualDesktop-skill.zip','版本更新.md','使用说明.md','UserGuide.md') {
+foreach ($file in 'LICENSE','MQVirtualDesktop-skill.zip','版本更新.md','使用说明.md','UserGuide.md') {
     Copy-Item -LiteralPath "$legacy/$file" -Destination $out
 }
 Copy-Item -Path "$legacy/images/*.jpg" -Destination "$out/images"

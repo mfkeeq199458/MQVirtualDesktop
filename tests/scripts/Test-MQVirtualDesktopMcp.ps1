@@ -154,7 +154,6 @@ $bad = @(
     '{"name":"ask_user","arguments":{"message":"wait","timeout":999}}'
     '{"name":"batch","arguments":{"window":"w","steps":[]}}'
     '{"name":"batch","arguments":{"window":"w","steps":[{"action":"select","role":"ListItem"}]}}'
-    '{"name":"batch","arguments":{"window":"w","steps":[{"action":"select","name":"删除"}]}}'
     '{"name":"batch","arguments":{"window":"w","steps":[{"action":"set_value","name":"Field","value":"a"},{"action":"invoke","name":"OK"}]}}'
     '{"name":"batch","arguments":{"window":"w","steps":[{"action":"expand","name":"row","checked":false}]}}'
     '{"name":"wait_window","arguments":{"state":"closed"}}'
@@ -221,6 +220,7 @@ $bad = @(
     '{"name":"wait_stable","arguments":{"timeout":5001}}'
 )
 $good = @(
+    '{"name":"batch","arguments":{"window":"w","steps":[{"action":"select","name":"删除"}]}}'
     '{"name":"enable_child_sessions","arguments":{}}'
     '{"name":"finish_task","arguments":{}}'
     '{"name":"finish_task","arguments":{"usageId":"0123456789abcdef0123456789abcdef"}}'

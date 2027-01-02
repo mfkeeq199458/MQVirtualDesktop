@@ -43,8 +43,7 @@ sealed partial class Inspector
                 (string?)n["role"] is "Window" or "Pane" or "Document" or "Group" or "ScrollBar") continue;
             var area = RegionOf(target.Tile, bounds);
             var element = n.Deserialize<ElementTarget>(JsonSerializerOptions.Web)!;
-            if (element.RuntimeId.Length == 0 || element.ProcessId != target.ProviderPid ||
-                SensitivePolicy.Decision(element.Name + " " + element.AutomationId)) continue;
+            if (element.RuntimeId.Length == 0 || element.ProcessId != target.ProviderPid) continue;
             var label = new PointerObservations.Label(target, element, area);
             if (list.All(other => Math.Abs(other.Center.X - label.Center.X) > 24 ||
                 Math.Abs(other.Center.Y - label.Center.Y) > 20)) list.Add(label);

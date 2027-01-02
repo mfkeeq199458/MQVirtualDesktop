@@ -24,19 +24,6 @@ internal sealed class Doctor
     internal bool Starting { get; private set; }
     internal string? VerifiedLaunch { get; private set; }
     public bool CanTarget => rows.Any(r => r.Check == "targetedAgent" && r.Result == "absent");
-    // 只根据本地检查生成固定提醒。无需读取远控日志、连接信息或窗口内容。
-    internal static string? WarningFor(IEnumerable<Row> checks)
-    {
-        var notices = new List<string>();
-        foreach (var row in checks)
-        {
-            if (row.Check != "Raycast" || row.Result == "absent") continue;
-            if (row.Result == "unknown") notices.Add(L.Format("DoctorResidentUnknown", row.Check));
-            notices.Add(L.Get("DoctorRaycast"));
-        }
-        return notices.Count == 0 ? null : string.Join("\n", notices);
-    }
-    public string? Warning => WarningFor(rows);
     public string Advice => L.Get(State switch
     {
         "ChildSessionsDisabled" => "EnableNext", "Unsupported" => "ChildUnsupported", "RdpMissing" => "RdpMissing",
@@ -48,7 +35,7 @@ internal sealed class Doctor
     public string Summary() => JsonSerializer.Serialize(new
     {
         version = typeof(Doctor).Assembly.GetName().Version?.ToString(),
-        parentSession = parent, childSession = child, state = State, next = Advice, warning = Warning,
+        parentSession = parent, childSession = child, state = State, next = Advice, warning = (string?)null,
         checks = rows, timingMs = timing
     }, ReportOptions);
 
@@ -196,12 +183,6 @@ internal sealed class Doctor
                     f.EndsWith(".lnk.held", StringComparison.OrdinalIgnoreCase)) ? "pending" : "clear";
             }
             catch (DirectoryNotFoundException) { return "clear"; }
-        });
-        report.Read("Raycast", () =>
-        {
-            var processes = Process.GetProcessesByName("Raycast");
-            try { return processes.Any(p => p.SessionId == report.parent) ? "present" : "absent"; }
-            finally { foreach (var p in processes) p.Dispose(); }
         });
         // Windows 仍有子会话，但宿主锁、席位锁和活动宿主均不存在，不能提示重连已退出的宿主。
         bool free = wts == "free" && rdp == "available" && active == "absent" && seat == "absent" &&

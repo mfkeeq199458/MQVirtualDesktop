@@ -34,8 +34,6 @@ for %%F in (fullscreen-zh.jpg zoom-zh.jpg pan-zh.jpg multiwindow-zh.jpg) do (
     copy /y "images\%%F" "%out%\images\%%F" >nul
     if errorlevel 1 goto failed
 )
->"%out%\注销桌面.cmd" echo @start "" "%%~dp0MQVirtualDesktop.Host.exe" emergency-signout
-if errorlevel 1 goto failed
 echo 编译成功，双击以下程序即可运行
 echo "%CD%\%out%\MQVirtualDesktop.Host.exe"
 popd

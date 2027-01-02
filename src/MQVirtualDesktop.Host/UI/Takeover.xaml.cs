@@ -40,7 +40,7 @@ sealed partial class Takeover : DeskWindow, IDisposable
         this.session = session;
         this.canResume = canResume;
         InitializeComponent();
-        Title = L.Get(privateView ? "PrivateControl" : "Takeover") + "  ·  " + label;
+        Title = L.Get("Takeover") + "  ·  " + label;
         Entry.MaxLength = ToolLimits.TypeCharacters;
         if (request != null)
         {
@@ -48,6 +48,7 @@ sealed partial class Takeover : DeskWindow, IDisposable
             Request.Text = L.Format("RequestText", request);
         }
         if (!canResume) ReturnTask.Visibility = Visibility.Collapsed;
+        else Leave.Visibility = Visibility.Collapsed;
         View.LostMouseCapture += (_, _) => { if (gesture != null) ForgetGesture(); };
         clickTimer.Tick += (_, _) => FlushClick();
         Deactivated += (_, _) => ForgetGesture();
@@ -177,8 +178,7 @@ sealed partial class Takeover : DeskWindow, IDisposable
         sending = true;
         Inputs.IsEnabled = ReturnTask.IsEnabled = false;
         await frame;
-        if (active && !exitRequested && await Confirmation.Ask(MainView, Title, L.Get(privateView ? "ConfirmPrivateReturn" : "ConfirmResume"), L.Get("ResumeHere"))
-            && active && current == generation && !exitRequested && !closed)
+        if (active && current == generation && !exitRequested && !closed)
         {
             sending = false;
             DialogResult = true;

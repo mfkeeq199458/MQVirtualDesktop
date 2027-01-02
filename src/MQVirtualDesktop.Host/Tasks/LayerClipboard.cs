@@ -182,7 +182,7 @@ static class LayerClipboard
             if (sequence == 0 || layer.ClipboardDirty) throw new IOException();
             var owner = GetClipboardOwner();
             if (owner == 0 || !Layers.StartedByLayer(layer, owner)) throw new IOException("owner");
-            if (layer.Shielded)
+            if (layer.ManualClipboard)
             {
                 // 接管期间即便本人复制过内容也不生成任务副本。
                 layer.ClipboardSequence = sequence;
@@ -264,7 +264,7 @@ static class LayerClipboard
     {
         lock (Gate)
         {
-            if (layer.Shielded || layer.ClipboardSequence == GetClipboardSequenceNumber()) return;
+            if (layer.ManualClipboard || layer.ClipboardSequence == GetClipboardSequenceNumber()) return;
             try { Refresh(layer); }
             catch (IOException) { layer.ClipboardConflict = true; }
         }

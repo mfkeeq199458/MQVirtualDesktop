@@ -11,6 +11,8 @@
                         ToolTip="{ui:Loc Close}" AutomationProperties.Name="{ui:Loc Close}">
                     <Path Data="M0 0 L10 10 M0 10 L10 0" Stroke="{StaticResource Ink}" StrokeThickness="1.4"/>
                 </Button>
+                <CheckBox DockPanel.Dock="Right" Content="{ui:Loc PinTask}" IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"
+                          WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Center" Margin="6,0"/>
                 <Button DockPanel.Dock="Right" Style="{StaticResource SystemButton}" Click="ToggleView"
                         WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{ui:Loc PreviewGestures}"
                         AutomationProperties.Name="{ui:Loc DeskFull}">

@@ -364,7 +364,7 @@ def run_model(directory, host_pid, launched):
     # 仅预先允许本次已授权的五个夹具工具。正式 MCP、命令行权限和用户配置均不变。
     grants = ", ".join(name + '={approval_mode="approve"}' for name in expected_tools)
     server = ("mcp_servers.mqvirtualdesktop={command=" + json.dumps(str(client), ensure_ascii=False) +
-              ',args=["verify-codex"],env={MQVD_LANGUAGE="en"},required=true,enabled_tools=' +
+              ',args=["verify-session"],env={MQVD_LANGUAGE="en"},required=true,enabled_tools=' +
               json.dumps(expected_tools) + ",tools={" + grants + "}}")
     command = [codex, "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
                "--no-read-memories", "--no-subagents", "--sandbox", "read-only", "--json",
@@ -408,7 +408,7 @@ def run_model(directory, host_pid, launched):
             extra = True
         # 仅记录固定类别，绝不打印环境、认证信息、输入内容和原始模型事件。
         failure = json.dumps([item.get("error"), value], ensure_ascii=False).lower()
-        kinds = ("dedicated codex", "original thread", "only the test window", "appropriate background session",
+        kinds = ("dedicated process", "only the test window", "appropriate background session",
                  "unsupported", "invalid tool arguments", "approval", "declined", "cancelled", "not allowed",
                  "permission", "tool call failed", "timeout", "sandbox", "refused", "unable to verify")
         print("tool", name, "ok", item.get("status") == "completed", "result", bool(value), "error", bool(item.get("error")),
@@ -718,7 +718,7 @@ with tempfile.TemporaryDirectory(dir=sandbox, prefix="codex-") as folder:
     if not (options.live or options.model_live):
         print("Preflight complete. No test host or model call.")
         raise SystemExit(0)
-    prepare_home(root, ["verify-codex"])
+    prepare_home(root, ["verify-session"])
     subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File",
                     Path(__file__).resolve().parents[1] / "scripts" / "Test-MQVirtualDesktopIdle.ps1"], check=True, timeout=20)
 

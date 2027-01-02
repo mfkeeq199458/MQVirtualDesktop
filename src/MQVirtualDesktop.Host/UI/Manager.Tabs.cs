@@ -13,24 +13,23 @@ sealed partial class Manager
 {
     sealed record Card(string Key, string Title, string Status, Brush Color, string Queue, string Time,
         ImageSource? Image, string Hint);
-    readonly HashSet<string> hidden = [];
     readonly Dictionary<string, (PreviewImage Frame, ImageSource Image, int Failures)> thumbnails = [];
     readonly Dictionary<string, string> thumbnailStates = [];
     bool overview, previewSuspended;
     string? activate, activeDesktop, rememberedSelection, workspaceLaunch;
     readonly HashSet<AgentClient> readingCards = [];
     readonly Dictionary<string, Picture> pictures = [];
-    readonly Dictionary<(string Key, bool Pinned), Rectangle> pictureBounds = [];
+    readonly Dictionary<string, Rectangle> pictureBounds = [];
 
     internal bool OverviewSelected => overview;
-    internal int OpenCount => Tasks.Items.Cast<Row>().Count(row => !row.Hidden);
-    internal bool Hidden(string key) => hidden.Contains(key);
+    internal int OpenCount => Tasks.Items.Count;
     internal string? PendingDesktop => activate;
     bool BlockedByOperator(string key) => rotation && Tasks.Items.Cast<Row>().Any(r => r.Manual && r.Key != key);
 
     void ForgetImages(bool closePicture = true)
     {
         desktopView?.Close();
+        DesktopImage.Source = null;
         StopPreview();
         thumbnails.Clear();
         thumbnailStates.Clear();
@@ -91,14 +90,6 @@ sealed partial class Manager
         if (BlockedByOperator(key)) { Notify(L.Get("TakeoverLocked")); return; }
         var row = Tasks.Items.Cast<Row>().FirstOrDefault(r => r.Key == key);
         if (row == null) return;
-        if (hidden.Remove(key))
-        {
-            updatingList = true;
-            int index = Tasks.Items.IndexOf(row);
-            row = row with { Hidden = false };
-            try { Tasks.Items[index] = row; }
-            finally { updatingList = false; }
-        }
         if ((Tasks.SelectedItem as Row)?.Key == row.Key) RequestDesktop(row);
         else Tasks.SelectedItem = row;
         Tasks.ScrollIntoView(row);
@@ -108,30 +99,11 @@ sealed partial class Manager
     internal void CycleTask(bool reverse)
     {
         if (Tasks.Items.Count == 0 || changing) return;
-        var order = Tasks.Items.Cast<Row>().Where(r => !r.Hidden && !BlockedByOperator(r.Key))
+        var order = Tasks.Items.Cast<Row>().Where(r => !BlockedByOperator(r.Key))
             .Select(r => (string?)r.Key).Prepend(null).ToList();
         int index = order.IndexOf((Tasks.SelectedItem as Row)?.Key);
         string? next = order[(Math.Max(0, index) + (reverse ? order.Count - 1 : 1)) % order.Count];
         if (next == null) OverviewClick(this, new()); else ChooseTask(next);
-    }
-
-    void HideTask(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { DataContext: Row row }) HideTab(row.Key);
-        e.Handled = true;
-    }
-
-    internal void HideTab(string key)
-    {
-        if (changing || Tasks.Items.Cast<Row>().FirstOrDefault(r => r.Key == key) is not { } row) return;
-        bool current = (Tasks.SelectedItem as Row)?.Key == row.Key;
-        hidden.Add(key);
-        updatingList = true;
-        try { Tasks.Items[Tasks.Items.IndexOf(row)] = row with { Hidden = true }; }
-        finally { updatingList = false; }
-        if (!current) return;
-        var next = Tasks.Items.Cast<Row>().FirstOrDefault(r => !r.Hidden && !BlockedByOperator(r.Key));
-        if (next == null) OverviewClick(this, new()); else ChooseTask(next.Key);
     }
 
     void ClickSelectedTab(object sender, MouseButtonEventArgs e)
@@ -141,11 +113,6 @@ sealed partial class Manager
             node is FrameworkContentElement text ? text.Parent : VisualTreeHelper.GetParent(node))
             if (node is Button) return;
         RequestDesktop(row);
-    }
-
-    void ActivateTask(object sender, RoutedEventArgs e)
-    {
-        if (Tasks.SelectedItem is Row row) RequestDesktop(row);
     }
 
     void RequestDesktop(Row row)
@@ -169,7 +136,6 @@ sealed partial class Manager
         var launch = (string?)state?["launchId"];
         if (launch != null && workspaceLaunch != null && launch != workspaceLaunch)
         {
-            hidden.Clear();
             overview = false;
             selected = rememberedSelection = null;
             ForgetImages();
@@ -178,8 +144,7 @@ sealed partial class Manager
         if (connected)
         {
             if (selected == null && !overview) selected = rememberedSelection;
-            hidden.RemoveWhere(k => rows.All(r => r.Key != k));
-            if (rows.Count == 1 && !hidden.Contains(rows[0].Key)) { overview = false; selected = rows[0].Key; }
+            if (rows.Count == 1) { overview = false; selected = rows[0].Key; }
             else if (rows.Count == 0) { overview = false; rememberedSelection = null; }
             else if (selected != null && rows.All(r => r.Key != selected)) overview = true;
         }
@@ -190,7 +155,7 @@ sealed partial class Manager
             else view.Observe(row.Caption, row.Version, previewSuspended, row.Busy);
         }
         foreach (var id in pictureBounds.Keys.ToArray())
-            if (!rows.Any(r => r.Key == id.Key)) pictureBounds.Remove(id);
+            if (!rows.Any(r => r.Key == id)) pictureBounds.Remove(id);
         foreach (var key in thumbnails.Keys.ToArray())
             if (!rows.Any(r => r.Key == key && !r.Ending && !r.Private && !r.Manual && r.Version == thumbnails[key].Frame.Version))
                 thumbnails.Remove(key);
@@ -201,14 +166,14 @@ sealed partial class Manager
             while (Tasks.Items.Count > rows.Count) Tasks.Items.RemoveAt(Tasks.Items.Count - 1);
             for (int i = 0; i < rows.Count; i++)
             {
-                var row = rows[i] with { Hidden = hidden.Contains(rows[i].Key) };
+                var row = rows[i];
                 if (i == Tasks.Items.Count) Tasks.Items.Add(row);
                 else if (!row.Equals(Tasks.Items[i])) Tasks.Items[i] = row;
             }
-            int index = rows.FindIndex(r => r.Key == selected && !hidden.Contains(r.Key));
-            if (index < 0) index = rows.FindIndex(r => r.RequestId != null && !hidden.Contains(r.Key));
-            if (index < 0) index = rows.FindIndex(r => r.Request != null && !hidden.Contains(r.Key));
-            if (index < 0) index = rows.FindIndex(r => !hidden.Contains(r.Key));
+            int index = rows.FindIndex(r => r.Key == selected);
+            if (index < 0) index = rows.FindIndex(r => r.RequestId != null);
+            if (index < 0) index = rows.FindIndex(r => r.Request != null);
+            if (index < 0) index = rows.Count > 0 ? 0 : -1;
             Tasks.SelectedIndex = overview ? -1 : index;
         }
         finally { updatingList = false; }
@@ -226,13 +191,8 @@ sealed partial class Manager
             connection is not { Launch: string launch } source || changing || previewKey != row.Key ||
             Confirmation.IsVisible || Activity.IsVisible || OptionsDrawer.IsVisible) return;
         string? monitor = null;
-        if (sender == Full || sender == ExpandPreview)
-        {
-            var here = Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle);
-            monitor = sender == ExpandPreview ? here.DeviceName :
-                Screen.AllScreens.FirstOrDefault(s => s.DeviceName != here.DeviceName)?.DeviceName;
-            if (monitor == null) return;
-        }
+        if (sender == ExpandPreview)
+            monitor = Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle).DeviceName;
         if (pictures.TryGetValue(row.Key, out var existing))
         {
             if (monitor != null && existing.WindowState != WindowState.Minimized)
@@ -242,9 +202,9 @@ sealed partial class Manager
             }
             existing.Close();
         }
-        var id = (row.Key, Pinned: sender == Pin);
+        var id = row.Key;
         var view = new Picture(row.Key, row.Caption, launch, source.Generation, monitor,
-            pinned: sender == Pin || sender == Full, slot: row.Slot, saved: pictureBounds.GetValueOrDefault(id),
+            pinned: false, slot: row.Slot, saved: pictureBounds.GetValueOrDefault(id),
             initialZoom: sender == ExpandPreview ? previewZoom.Current : null);
         view.Observe(row.Caption, row.Version, previewSuspended, row.Busy);
         pictures.Add(row.Key, view);
@@ -347,22 +307,6 @@ sealed partial class Manager
             else thumbnailStates[row.Key] = L.Get(kind == "inactive" ? "Inactive" : "Running");
         }
         UpdateCards();
-    }
-
-    async void PauseEverything(object sender, RoutedEventArgs e)
-    {
-        if (connection is not { } target) return;
-        ForgetImages();
-        PauseAllButton.IsEnabled = false;
-        try
-        {
-            using var client = new AgentClient(target.Launch, target.Generation);
-            var reply = await Task.Run(() => client.Call(new() { ["op"] = "pause_all" }));
-            if ((bool?)reply["ok"] != true) throw new IOException((string?)reply["error"]);
-            if (!closed) Notify(PauseNotice(reply));
-        }
-        catch (Exception ex) { if (!closed) Notify(ex.Message); }
-        finally { PauseAllButton.IsEnabled = true; RefreshNow(); }
     }
 
     internal static string PauseNotice(JsonObject reply)

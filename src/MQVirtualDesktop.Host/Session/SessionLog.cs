@@ -29,13 +29,12 @@ static class SessionLog
         catch { /* 日志故障不能中断登录或注销。 */ }
     }
 
-    // 对比启动前后两个会话的进程，不终止或重启用户应用。
+    // 复用进程快照检查黑名单，登录前和退出时只记日志。
     internal sealed class Watch(int parent)
     {
-        internal bool Conflict { get; private set; }
         HashSet<(int Session, int Id, string Name)>? previous;
         long next;
-        internal void Sample(int? child, bool final = false)
+        internal void Sample(int? child, bool final = false, Func<bool>? sameLogin = null)
         {
             if (!final && Environment.TickCount64 < next) return;
             next = Environment.TickCount64 + 2500;
@@ -49,7 +48,7 @@ static class SessionLog
                         try
                         {
                             int session = p.SessionId;
-                            if (session == child || session == parent && IsWatched(p.ProcessName))
+                            if (session == child)
                                 current.Add((session, p.Id, p.ProcessName));
                         }
                         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
@@ -57,25 +56,26 @@ static class SessionLog
                 }
                 if (previous != null)
                 {
-                    foreach (string name in new[] { "DingTalk", "Raycast" })
-                    {
-                        if (!previous.Any(p => p.Session == parent && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
-                        if (current.Any(p => p.Session == parent && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) &&
-                            !current.Any(p => p.Session == child && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
-                        if (!Conflict) Write("parent-conflict", child, name);
-                        Conflict = true;
-                    }
-                    foreach (var p in previous.Except(current))
-                        if (p.Session == parent) Write("parent-exit", child, p.Name, p.Id);
                     foreach (var p in current.Except(previous))
-                        Write(p.Session == parent ? "parent-start" : "child-start", child, p.Name, p.Id);
+                        Write("child-start", child, p.Name, p.Id);
                 }
                 previous = current;
+                if (!final && child is int id && sameLogin != null)
+                {
+                    HashSet<string> names;
+                    try { names = AppLists.BlockedNames(); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        Write("blocklist-read-failed", child);
+                        return;
+                    }
+                    if (names.Count == 0) return;
+                    foreach (var p in current)
+                        if (AppBlocklist.Matches(names, parent, id, p.Session, p.Name))
+                            AppBlocklist.Enforce(names, parent, id, p.Id, sameLogin);
+                }
             }
             catch { Write("sample-failed", child); }
         }
     }
-
-    internal static bool IsWatched(string name) => name.Equals("DingTalk", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("Raycast", StringComparison.OrdinalIgnoreCase);
 }

@@ -10,22 +10,13 @@ static class WindowAccess
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern int GetWindowText(nint h, [Out] char[] title, int length);
 
-    // 先检查完整标题，再按原有长度返回。读失败、超过检查上限或敏感时返回 null，空标题仍可用。
     internal static string? PublicTitle(nint h)
     {
         const int shown = 511;
-        var buffer = new char[shown + 1];
+        var buffer = new char[shown + 2];
         int count = GetWindowText(h, buffer, buffer.Length);
-        if (count == shown)
-        {
-            // 恰好填满时无法区分完整标题和截断，多留一个字符检测超限。
-            buffer = new char[SensitivePolicy.MaxDecisionChars + 2];
-            count = GetWindowText(h, buffer, buffer.Length);
-        }
-        if (count < 0 || count > SensitivePolicy.MaxDecisionChars || count == 0 && Marshal.GetLastPInvokeError() != 0)
-            return null;
-        var title = new string(buffer, 0, count);
-        return SensitivePolicy.Decision(title) ? null : AccessibilityReader.Clip(title, shown);
+        if (count < 0 || count == 0 && Marshal.GetLastPInvokeError() != 0) return null;
+        return AccessibilityReader.Clip(new string(buffer, 0, count), shown);
     }
 
     [DllImport("kernel32.dll")] static extern bool ProcessIdToSessionId(int pid, out int session);

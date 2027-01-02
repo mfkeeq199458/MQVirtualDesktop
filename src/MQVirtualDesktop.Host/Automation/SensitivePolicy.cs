@@ -1,19 +1,12 @@
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using System.Windows.Automation;
 using static MQVirtualDesktop.DesktopWindows;
 
 namespace MQVirtualDesktop;
 
-/// <summary>代理只接收阻断标志和需遮罩的边界。密码值、认证标题和弹层内容不进入观察结果。</summary>
+/// <summary>代理只接收阻断标志和需遮罩的边界。不读取密码控件的值。</summary>
 static class SensitivePolicy
 {
-    static readonly Regex Restricted = new(
-        @"密码|口令|身份验证|登录|登陆|凭据|验证码|安全验证|支付确认|确认付款|确认删除|确认另存为|保存更改|保存对.*更改|是否保存|是否替换|确认覆盖|未保存的更改|\b(?:sign[ -]?in|log[ -]?in|password|passcode|authentication|credentials?|security code|verification code|confirm (?:save as|replacement|payment|deletion|delete)|save changes|unsaved changes|overwrite|replace existing)\b",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(80));
-
-    internal const int MaxDecisionChars = 32768;
-    internal static bool Decision(string text) => text.Length > MaxDecisionChars || Restricted.IsMatch(text);
     internal static bool Edit(string name) => name.Equals("Edit", StringComparison.OrdinalIgnoreCase) ||
         name.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase) ||
         name.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase);
@@ -25,7 +18,6 @@ static class SensitivePolicy
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     internal static void Stop(Layer layer)
     {
-        Router.Protect(layer);
         throw new InvalidOperationException(L.Get("Shielded"));
     }
 
@@ -45,7 +37,7 @@ static class SensitivePolicy
         var window = GetAncestor(focus, 2);
         if (manual)
         {
-            // 隐私接管只需对照当前控件标识，不提取控件树、选区或输入文字。
+            // 手动操作只需对照当前控件标识，不提取控件树、选区或输入文字。
             var target = WindowAccess.Identify(window, layer).Target;
             var result = layer.Reader.Read(target, new() { ["_focus"] = true },
                 () => { guard(); WindowAccess.Verify(target, true); });
@@ -72,12 +64,11 @@ static class SensitivePolicy
     }
 
     // 对于未聚焦的密码控件，允许操作同窗普通控件，但其边界不参与普通预览或坐标输入。
-    public static List<Rectangle> Check(Layer layer, Action guard, Point? point = null, bool confirm = false,
+    public static List<Rectangle> Check(Layer layer, Action guard, Point? point = null,
         bool focusOnly = false, bool nativeOnly = false, nint typingRoot = 0,
         Action<string?>? readFocus = null, CancellationToken cancel = default, bool preview = false)
     {
         guard();
-        if (layer.Shielded && !confirm) throw new InvalidOperationException(L.Get("Shielded"));
         List<Rectangle> masks = [];
         var windows = VisibleWindows(layer);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -146,7 +137,7 @@ static class SensitivePolicy
         return new();
     }
 
-    // 限时只读进程中运行。先查密码属性，再判断弹层，不读取密码控件的名称或值。
+    // 限时只读进程中运行。仅依据密码控件属性生成遮罩，不根据标题和业务文字判断。
     public static JsonObject Probe(WindowTarget target, bool typing)
     {
         var root = AutomationElement.FromHandle(WindowAccess.Verify(target));
@@ -154,9 +145,6 @@ static class SensitivePolicy
         bool blocked = false;
         var sensitive = new PropertyCondition(AutomationElement.IsPasswordProperty, true);
         var match = new OrCondition(sensitive,
-            new PropertyCondition(AutomationElement.ClassNameProperty, "ContentDialog"),
-            new PropertyCondition(AutomationElement.ClassNameProperty, "TaskDialog"),
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "ContentDialog"),
             new PropertyCondition(AutomationElement.AutomationIdProperty, "PasswordBox"),
             new PropertyCondition(AutomationElement.ClassNameProperty, "PasswordBox"));
         foreach (AutomationElement item in root.FindAll(TreeScope.Subtree, match))
@@ -170,19 +158,6 @@ static class SensitivePolicy
             var area = WindowAccess.ControlBounds(data.BoundingRectangle, mask: true);
             if (area.IsEmpty) { blocked = true; break; }
             masks.Add(new JsonArray(area.X, area.Y, area.Width, area.Height));
-        }
-        // 经典文件覆盖和退出确认可把问题放在正文，标题只显示应用名。
-        if (!blocked && (target.Owners.Length != 0 || root.Current.ClassName is "#32770" or "Dialog"))
-        {
-            var text = root.FindAll(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
-            foreach (AutomationElement item in text)
-            {
-                var data = item.Current;
-                if (data.ProcessId != target.ProviderPid) { blocked = true; break; }
-                if (!Protected(data) && !data.IsOffscreen && Decision(data.Name))
-                { blocked = true; break; }
-            }
         }
         WindowAccess.Verify(target);
         var result = typing && !blocked ? FocusIdentity(target, manual: false) : new JsonObject();

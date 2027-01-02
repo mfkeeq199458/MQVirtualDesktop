@@ -37,7 +37,7 @@ sealed class Layer : IDisposable
     public uint? ClipboardSequence;
     public long ClipboardVersion;
     public bool ClipboardDirty, ClipboardConflict;
-    public volatile bool Shielded;
+    public volatile bool ManualClipboard;
     public long MaxWaitMs;
     public string? LastWaitFailure;
 

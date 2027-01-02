@@ -113,13 +113,16 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
         var menu = new ContextMenuStrip();
         menu.Items.Add(L.Get("OpenManager"), null, OpenManager);
         menu.Items.Add(requestMenu);
+        menu.Items.Add(L.Get("Settings"), null, (_, _) => Open("manage settings"));
         menu.Items.Add(L.Get("PauseAll"), null, PauseAllTasks);
-        menu.Items.Add(L.Get("Reconnect"), null, ReconnectFromTray);
+        var reconnect = menu.Items.Add(L.Get("Reconnect"), null, ReconnectFromTray);
+        menu.Opening += (_, _) => reconnect.Visible = lost && !reconnecting && !locked;
         menu.Items.Add(new ToolStripSeparator());
         if (Common.Testing) menu.Items.Add(L.Get("ExitSession"), null, Shutdown);
         else
         {
-            menu.Items.Add(L.Get("RetryExit"), null, (_, _) => { lifetime.Retry(); CheckUsage(); });
+            var retry = menu.Items.Add(L.Get("RetryExit"), null, (_, _) => { lifetime.Retry(); CheckUsage(); });
+            menu.Opening += (_, _) => retry.Visible = lifetime.Blocker != null;
             menu.Items.Add(L.Get("ExitApp"), null, ExitFromTray);
         }
         _tray.Icon = trayIcon ?? SystemIcons.Application;
@@ -380,7 +383,6 @@ public sealed partial class HostForm : Form, IMsTscAxEvents
     string? LoginNotice() => startup.Pending ? L.Get("StartupCleanup") :
         held ? L.Get("PendingStartup") :
         Common.State.CleanupOnly ? L.Get("OnlySignOut") :
-        watch?.Conflict == true ? L.Get("ParentConflict") :
         Common.State.StartupApps == "markers_unverified" ? L.Get("StartupMarkersUnverified") :
         Common.State.StartupApps == "markers_late" ? L.Get("StartupMarkersLate") : null;
 

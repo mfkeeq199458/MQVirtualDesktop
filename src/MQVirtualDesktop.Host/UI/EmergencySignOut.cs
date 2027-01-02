@@ -3,12 +3,12 @@ namespace MQVirtualDesktop;
 // 独立入口。没有命令行会话参数，必须由用户确认 Windows 当前返回的子会话。
 internal static class EmergencySignOut
 {
-    internal static async Task<string> Run(Func<int, Task<bool>> confirm, int? expected = null)
+    internal static async Task<string> Run(Func<int, Task<bool>> confirm, LocalSession.Child? expected = null)
     {
         if (!LocalSession.CurrentUnlocked()) return L.Get("ParentLocked");
         if (LocalSession.CurrentChild() is not { } child)
             return L.Get(Common.NoChild() ? "NoBackground" : "VerifyLink");
-        if (expected != null && expected != child.Id) return L.Get("VerifyLink");
+        if (expected is { } target && !LocalSession.Matches(target, child)) return L.Get("VerifyLink");
         if (!await confirm(child.Id)) return "";
         LocalSession.SignOut(child);
         SessionLog.Write("emergency-sign-out", child.Id);

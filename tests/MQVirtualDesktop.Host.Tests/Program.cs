@@ -12,6 +12,12 @@ if (args is ["lifetime-pipes"])
     LifetimePipeChecks.Run().GetAwaiter().GetResult();
     return;
 }
+if (args is ["app-lists"])
+{
+    AppListChecks.Run();
+    Console.WriteLine("名单迁移、保存、启动限制及子会话匹配检查通过。");
+    return;
+}
 if (args is ["normal-close"])
 {
     DoctorChecks.Run();
@@ -166,6 +172,7 @@ try { cancelledPreview.Call(new() { ["op"] = "ping" }); throw new TestFailureExc
 catch (ObjectDisposedException) { }
 DoctorChecks.Run();
 NormalCloseChecks.Run();
+AppListChecks.Run();
 
 // 消息循环在探测或完成中换代，只有仍属当前连接的异常可以通知宿主。
 {
@@ -237,8 +244,8 @@ Console.WriteLine("Embedded host languages OK");
         throw new TestFailureException("错误接受不明确的对话标识");
     }
     var direct = new AgentBinding("CoDeX", false);
-    try { direct.Require(new()); throw new TestFailureException("直接启动时缺少对话 ID 仍被接受"); }
-    catch (InvalidOperationException e) when (e.Message == L.Get("ThreadRequired")) { }
+    if (!direct.Require(new()).StartsWith("pipe:")) throw new TestFailureException("独立连接未分配任务标识");
+    MustReject(direct, Chat("other"));
     var sharedCodex = new AgentBinding("codex", true);
     if (sharedCodex.Require(Chat("first")) == sharedCodex.Require(Chat("second")))
         throw new TestFailureException("显式共享模式未隔离对话");
@@ -318,21 +325,12 @@ Console.WriteLine("启动窗口在响应前后消失、替换和原窗挂起检�
 
 if (ToolCatalog.Validate("list_tasks", new() { ["owner"] = "other" }) == null ||
     ToolCatalog.Validate("force_end_task", new() { ["taskId"] = Guid.NewGuid().ToString("N") }) != null ||
-    Router.CanEndTask("session:a", "session:a", false, true, false) || Router.CanEndTask("session:a", "session:a", false, false, true) ||
-    Router.CanEndTask("session:a", "pipe:b", true, true, false) || Router.CanEndTask("session:a", "pipe:b", true, false, true) ||
-    !Router.CanEndTask("session:a", "session:a", false, false, false) || !Router.CanEndTask("session:a", "pipe:b", true, false, false) ||
-    Router.CanEndTask("session:a", "session:b", true, false, false) || Router.CanEndTask("session:a", "pipe:b", false, false, false) ||
-    Router.CanEndTask("session:a", null, true, false, false)) throw new TestFailureException("强制结束范围错误");
+    Router.CanEndTask("session:a", "session:a", false, true) ||
+    Router.CanEndTask("session:a", "pipe:b", true, true) ||
+    !Router.CanEndTask("session:a", "session:a", false, false) || !Router.CanEndTask("session:a", "pipe:b", true, false) ||
+    Router.CanEndTask("session:a", "session:b", true, false) || Router.CanEndTask("session:a", "pipe:b", false, false) ||
+    Router.CanEndTask("session:a", null, true, false)) throw new TestFailureException("强制结束范围错误");
 
-if (LaunchTarget.HasProfileArgument("\"example --user-data-dir=test\"") ||
-    LaunchTarget.HasProfileArgument("-- --user-data-dir=test") ||
-    !LaunchTarget.HasProfileArgument("--user-\"data\"-dir=\"C:\\Test Profile\""))
-    throw new TestFailureException("浏览器参数边界错误");
-foreach (var arg in new[] { "--user-data-dir=", "--user-data-dir", "--user-data-dir=\" \"", "--user-data-dir=ok --user-data-dir=" })
-{
-    try { LaunchTarget.HasProfileArgument(arg); throw new TestFailureException("空资料目录"); }
-    catch (ArgumentException) { }
-}
 using (var program = LaunchTarget.OpenValidated(Environment.ProcessPath!))
     if (program.Position != 0) throw new TestFailureException("程序格式检查后流位置错误");
 using (var command = LaunchTarget.OpenValidated(Path.Combine(Environment.SystemDirectory, "cmd.exe"), out bool console))
@@ -457,7 +455,6 @@ Console.WriteLine("管理器强制结束忙碌任务、MCP 断线任务清理和
 // 宿主直接使用同一组参数规则。协议在路由前阻止无效请求，不访问桌面。
 foreach (var (name, payload) in new[] {
     ("batch", """{"window":"w","steps":[{"action":"set_value","name":"a","value":"first"},{"action":"check_checked","name":"b"}]}"""),
-    ("batch", """{"window":"w","steps":[{"action":"set_value","name":"password","value":"a"}]}"""),
     ("batch", """{"window":"w","steps":[{"action":"select","name":"a","window":"other"}]}"""),
     ("wait", """{"window":"w"}"""), ("wait", """{"window":"w","text":"t","state":"missing"}"""),
     ("force_end_task", """{}"""), ("force_end_task", """{"taskId":"13864"}"""),
@@ -931,12 +928,10 @@ foreach (int groupId in new[] { 11, 11, 12 })
     if ((string?)reset["view"] != "full") throw new TestFailureException("缺失完整基线时返回了差异");
 }
 Console.WriteLine("同名项、大纲、变化祖先和截断重建通过。");
-foreach (var title in new[] { "确认另存为", "Windows Security - Credentials", "Login", "Save changes?", "MQVirtualDesktop Sign in", "是否替换" })
-    if (!SensitivePolicy.Decision(title)) throw new TestFailureException("漏掉敏感窗口 " + title);
-if (SensitivePolicy.Decision("Editing a letter") || !SensitivePolicy.Password("WindowsForms10.EDIT.test", 0x20) ||
+if (!SensitivePolicy.Password("WindowsForms10.EDIT.test", 0x20) ||
     !SensitivePolicy.Password("RichEdit20W", 0x20) || SensitivePolicy.Password("Button", 0x20) ||
     SensitivePolicy.Password("Edit", 0x08)) throw new TestFailureException("敏感样式判断错误");
-Console.WriteLine("认证窗口、未保存与覆盖确认、密码样式及普通表单检查通过。");
+Console.WriteLine("密码样式及普通表单检查通过。");
 {
     var fractional = new System.Windows.Rect(-1.25, 10.5, 3.75, 7.25);
     if (WindowAccess.ControlBounds(fractional) != new Rectangle(-1, 10, 3, 7) ||
@@ -956,15 +951,13 @@ using (var window = new Form())
     if (WindowAccess.PublicTitle(handle) != "" || WindowAccess.PublicTitle(0) != null)
         throw new TestFailureException("空标题与无效窗口未区分");
     window.Text = new string('字', 520) + " 确认付款";
-    if (WindowAccess.PublicTitle(handle) != null) throw new TestFailureException("标题截断后漏掉确认提示");
+    if (WindowAccess.PublicTitle(handle)?.Length != 511) throw new TestFailureException("标题截断长度错误");
     window.Text = new string('字', 508) + " Sign in";
-    if (WindowAccess.PublicTitle(handle) != null) throw new TestFailureException("标题边界漏掉登录提示");
+    if (WindowAccess.PublicTitle(handle)?.Length != 511) throw new TestFailureException("标题文字误触发拦截");
     window.Text = new string('字', 510) + "🌍";
     if (WindowAccess.PublicTitle(handle) != new string('字', 510)) throw new TestFailureException("标题截断拆开代理对");
     window.Text = new string('字', 511);
     if (WindowAccess.PublicTitle(handle) != window.Text) throw new TestFailureException("完整短标题被误拦截");
-    if (!SensitivePolicy.Decision(new string('字', SensitivePolicy.MaxDecisionChars + 1)))
-        throw new TestFailureException("超长确认正文未阻断");
 }
 Console.WriteLine("长标题尾部、跨边界提示、空标题和代理对截断检查通过。");
 var basis = new Size(1920, 1080);
@@ -1015,7 +1008,7 @@ try
     string copy = Path.Combine(optionsDir.FullName, Guid.NewGuid().ToString("N") + ".exe");
     File.Copy(Path.Combine(AppContext.BaseDirectory, "MQVirtualDesktop.Host.exe"), copy);
     // 随机路径从未登记，显式启动仍应通过。创建进程前保持文件锁。
-    using (AllowedApps.OpenForStart(copy, false, null))
+    using (AllowedApps.OpenForStart(copy, false))
     {
         try { using var writer = File.OpenWrite(copy); throw new TestFailureException("启动前文件可被改写"); }
         catch (IOException) { }
@@ -1026,12 +1019,11 @@ try
     registered = registered with { Auto = true };
     using (AllowedApps.VerifyAuto(registered)) { }
     using (var modified = File.Open(copy, FileMode.Append)) modified.WriteByte(0);
-    using (AllowedApps.OpenForStart(copy, false, registered.Hash)) { }
-    try { using var changed = AllowedApps.VerifyAuto(registered); throw new TestFailureException("接受发生变化的文件"); }
-    catch (InvalidOperationException e) when (e.Message == L.Get("AppChanged")) { }
+    using (AllowedApps.OpenForStart(copy, false)) { }
+    using (AllowedApps.VerifyAuto(registered)) { }
 }
 finally { optionsDir.Delete(true); }
-Console.WriteLine("设置写入、重置、损坏回退与白名单文件替换检查通过。");
+Console.WriteLine("设置写入、重置、损坏回退与白名单更新检查通过。");
 // 使用当前进程的空作业和只读尺寸，模拟 RDP 拒绝扩容，不修改系统显示。
 if (Layers.InputDesktopName() == "Default" && Layers.Display.Width is >= 800 and <= 4096 &&
     Layers.Display.Height is >= 600 and <= 4000)
@@ -1104,7 +1096,7 @@ if (!VirtualWorkspace.EmptyShellFrame(12, 12, "ApplicationFrameWindow", 2, false
     VirtualWorkspace.EmptyShellFrame(12, 12, "ApplicationFrameWindow", 0, false, 0) ||
     VirtualWorkspace.EmptyShellFrame(12, 12, "Other", 2, false, 0))
     throw new TestFailureException("隐藏外壳识别错误");
-if (new AllowedApps.Item("app.exe", "test").Auto || !SessionLog.IsWatched("dingTalk"))
+if (new AllowedApps.Item("app.exe").Auto)
     throw new TestFailureException("应用默认策略错误");
 Console.WriteLine("注销目标、隐藏外壳与应用默认策略检查通过。");
 if (!SessionShutdown.ShellPath("explorer", @"C:\Windows\explorer.exe", @"C:\Windows") ||

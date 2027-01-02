@@ -1,40 +1,22 @@
-using System.Security.Cryptography;
 using System.Reflection.PortableExecutable;
-using System.Runtime.InteropServices;
-using System.Text.Json;
 
 namespace MQVirtualDesktop;
 
 // 管理器的快捷启动和自启动记录。MCP 显式启动不依赖这些记录。
 internal static partial class AllowedApps
 {
-    internal sealed partial record Item(string Exe, string Hash, bool Auto = false);
-
-    static string FileName => Path.Combine(Common.DataDir, "allowed-apps.json");
-
-    internal static Item[] Read()
+    internal sealed partial record Item(string Exe, bool Auto = false)
     {
-        if (!File.Exists(FileName)) return [];
-        if (new FileInfo(FileName).Length > 65536) throw new InvalidDataException(L.Get("AppChanged"));
-        Item[]? items;
-        try { items = JsonSerializer.Deserialize<Item[]>(File.ReadAllBytes(FileName)); }
-        catch (JsonException e) { throw new InvalidDataException(L.Get("AppChanged"), e); }
-        if (items == null || items.Any(i => i == null || string.IsNullOrWhiteSpace(i.Exe) || string.IsNullOrWhiteSpace(i.Hash)))
-            throw new InvalidDataException(L.Get("AppChanged"));
-        return items;
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal string? BlockName { get; init; }
     }
 
     internal static Item Registered(string exe)
     {
-        var item = Read().SingleOrDefault(i => string.Equals(i.Exe, exe, StringComparison.OrdinalIgnoreCase));
+        var item = AppLists.Read().Allow.SingleOrDefault(i => string.Equals(i.Exe, exe, StringComparison.OrdinalIgnoreCase));
         return item ?? throw new InvalidOperationException(L.Get("AppMissing"));
     }
 
-    internal static void CheckHash(Item item, FileStream file)
-    {
-        if (Convert.ToHexString(SHA256.HashData(file)) != item.Hash)
-            throw new InvalidOperationException(L.Get("AppChanged"));
-    }
 }
 
 static class LaunchTarget
@@ -105,7 +87,7 @@ static class LaunchTarget
                         throw new BadImageFormatException();
                     console = headers.PEHeader.Subsystem == Subsystem.WindowsCui;
                 }
-                file.Position = 0; // 自启动校验必须散列完整文件。
+                file.Position = 0;
                 return file;
             }
             catch { file.Dispose(); throw; }
@@ -115,33 +97,4 @@ static class LaunchTarget
             throw new ArgumentException(L.Get("InvalidExe"), ex);
         }
     }
-
-    internal static bool HasProfileArgument(string? args)
-    {
-        if (string.IsNullOrWhiteSpace(args)) return false;
-        // argv[0] 的引号规则与后续参数不同，补上程序名后按 Windows 规则拆分。
-        nint argv = CommandLineToArgvW("app.exe " + args, out int count);
-        if (argv == 0) throw new ArgumentException(L.Get("InvalidToolArgs"));
-        try
-        {
-            bool found = false;
-            for (int i = 1; i < count; i++)
-            {
-                string arg = Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv, i * IntPtr.Size))!;
-                if (arg == "--") break;
-                var match = System.Text.RegularExpressions.Regex.Match(arg, @"\A(?:--?|/)user-data-dir(?=[=:]|\z)",
-                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-                if (!match.Success) continue;
-                if (arg.Length <= match.Length || arg[match.Length] != '=' || string.IsNullOrWhiteSpace(arg[(match.Length + 1)..]))
-                    throw new ArgumentException(L.Get("InvalidToolArgs"));
-                found = true;
-            }
-            return found;
-        }
-        finally { LocalFree(argv); }
-    }
-
-    [DllImport("shell32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
-    static extern nint CommandLineToArgvW(string command, out int count);
-    [DllImport("kernel32.dll")] static extern nint LocalFree(nint memory);
 }

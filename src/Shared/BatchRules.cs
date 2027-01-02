@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace MQVirtualDesktop;
 
@@ -8,11 +7,6 @@ static class BatchRules
 {
     static readonly string[] Actions = ["set_value", "check_value", "set_checked", "check_checked", "select", "expand", "collapse"];
     static readonly string[] Identity = ["automationId", "name", "role"];
-    static readonly Regex Sensitive = new(
-        @"password|passwd|pwd|passcode|secret|credential|one[-_ ]?time|verification.?code|(?:^|[^a-z])(pin|otp|cvv|cvc)(?:$|[^a-z])|sign.?in|log.?in|payment|pay\b|delete|erase|send|submit|overwrite|confirm|密码|口令|凭据|验证码|校验码|支付|付款|转账|登录|登陆|发送|提交|删除|覆盖|确认",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(80));
-
-    public static bool Restricted(string text) => Sensitive.IsMatch(text);
 
     public static JsonObject Schema()
     {
@@ -67,7 +61,7 @@ static class BatchRules
             {
                 if (key == "action" || key == extra) continue;
                 if (!Identity.Contains(key) || field is not JsonValue value || !value.TryGetValue<string>(out var text) ||
-                    string.IsNullOrWhiteSpace(text) || !Fits(text, 256) || text.Contains('\0') || Restricted(text)) return false;
+                    string.IsNullOrWhiteSpace(text) || !Fits(text, 256) || text.Contains('\0')) return false;
             }
             if (extra == "value" && (obj[extra] is not JsonValue s || !s.TryGetValue<string>(out var content) ||
                 !Fits(content, ToolLimits.StepText) || content.IndexOfAny(['\0', '\r', '\n', '\t']) >= 0)) return false;

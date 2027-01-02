@@ -22,7 +22,7 @@ sealed partial class Picture : DeskWindow
     int generation;
     string? monitor;
     readonly PreviewZoom zoom;
-    readonly bool pinned;
+    bool pinned;
     bool closeOnExit;
     Rectangle restoreBounds;
     bool wasMaximized;
@@ -274,6 +274,7 @@ sealed partial class Picture : DeskWindow
             FullControls.Visibility = Visibility.Visible;
             Main.BorderThickness = new Thickness(0);
             ResizeMode = ResizeMode.NoResize;
+            pinned = Topmost;
             Topmost = true;
         }
         monitor = device;

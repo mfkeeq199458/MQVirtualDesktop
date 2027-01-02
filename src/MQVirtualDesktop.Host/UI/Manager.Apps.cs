@@ -5,13 +5,28 @@ namespace MQVirtualDesktop;
 
 sealed partial class Manager
 {
+    internal string AppListDirectory { private get; init; } = Common.DataDir;
+    bool ShowingBlocked => AppTabs.SelectedIndex == 1;
+
+    void SwitchAppList(object sender, SelectionChangedEventArgs e)
+    {
+        if (AllowedList == null) return;
+        AppAuto.Visibility = AppStart.Visibility = ShowingBlocked ? Visibility.Collapsed : Visibility.Visible;
+        NameEntry.Visibility = ShowingBlocked ? Visibility.Visible : Visibility.Collapsed;
+        ListHint.Text = L.Get(ShowingBlocked ? "BlocklistHint" : "AllowedHint");
+        System.Windows.Automation.AutomationProperties.SetName(AllowedList, L.Get(ShowingBlocked ? "BlocklistTitle" : "AllowedTitle"));
+        LoadAllowed();
+    }
+
     void LoadAllowed(string? selected = null)
     {
         try
         {
-            var list = AllowedApps.Read();
+            AllowedList.ItemsSource = null;
+            var list = AppLists.Read(AppListDirectory).Items(ShowingBlocked);
             AllowedList.ItemsSource = list;
-            AllowedList.SelectedItem = list.FirstOrDefault(i => i.Exe == selected) ?? list.FirstOrDefault();
+            AllowedList.SelectedItem = list.FirstOrDefault(i => string.Equals(i.BlockName ?? i.Exe, selected,
+                StringComparison.OrdinalIgnoreCase)) ?? list.FirstOrDefault();
         }
         catch (Exception ex) { SettingsResult.Text = ex.Message; SettingsNotice.Visibility = Visibility.Visible; }
     }
@@ -19,16 +34,18 @@ sealed partial class Manager
     void SelectAllowed(object sender, SelectionChangedEventArgs e)
     {
         var item = AllowedList.SelectedItem as AllowedApps.Item;
-        AllowedList.ToolTip = item?.Exe;
+        AllowedList.ToolTip = string.IsNullOrEmpty(item?.Exe) ? null : item.Exe;
         AppRemove.IsEnabled = AppAuto.IsEnabled = item != null;
         AppAuto.IsChecked = item?.Auto == true;
-        AppStart.IsEnabled = item != null && ControlDesktop.Visibility == Visibility.Visible;
+        AppStart.IsEnabled = !ShowingBlocked && item != null && ControlDesktop.Visibility == Visibility.Visible;
     }
 
     async void UpdateAllowed(object sender, RoutedEventArgs e)
     {
         if (changing) return;
         changing = true;
+        bool blocked = ShowingBlocked;
+        SettingsNotice.Visibility = Visibility.Collapsed;
         var item = AllowedList.SelectedItem as AllowedApps.Item;
         try
         {
@@ -42,7 +59,8 @@ sealed partial class Manager
                     if (picker.ShowDialog(this) != true) return;
                     exe = picker.FileName;
                 }
-                if (exe == null) return;
+                if (exe == null || closed || connection != target) return;
+                AppLists.RequirePermitted(exe, AppListDirectory);
                 desktopView?.Close();
                 if (!controlling) await OpenControl(host);
                 using var client = new AgentClient(target.Launch, target.Generation);
@@ -57,19 +75,21 @@ sealed partial class Manager
                 var picker = new Microsoft.Win32.OpenFileDialog { Filter = "*.exe|*.exe", CheckFileExists = true };
                 if (picker.ShowDialog(this) != true) return;
                 string path = picker.FileName;
-                item = await Task.Run(() => AllowedApps.Inspect(path));
+                item = blocked ? new AllowedApps.Item(path) { BlockName = AppLists.ProcessFile(Path.GetFileName(path)) }
+                    : await Task.Run(() => AllowedApps.Inspect(path));
             }
-            if (item == null || closed) return;
-            var list = AllowedApps.Read().ToList();
-            if (sender != AppAdd && !list.Contains(item)) throw new IOException(L.Get("AppChanged"));
-            list.RemoveAll(i => string.Equals(i.Exe, item.Exe, StringComparison.OrdinalIgnoreCase));
-            if (sender != AppRemove) list.Add(item with { Auto = sender == AppAuto && AppAuto.IsChecked == true });
-            AllowedApps.Save(list.ToArray());
-            LoadAllowed(item.Exe);
+            if (sender == AddName)
+                item = new AllowedApps.Item("") { BlockName = AppLists.ProcessFile(ProcessNameInput.Text) };
+            if (item == null || closed || blocked != ShowingBlocked) return;
+            AppLists.Update(blocked, item, sender == AppAdd || sender == AddName, sender == AppRemove,
+                sender == AppAuto && AppAuto.IsChecked == true, AppListDirectory);
+            if (sender == AddName) ProcessNameInput.Clear();
+            LoadAllowed(item.BlockName ?? item.Exe);
         }
         catch (Exception ex)
         {
-            LoadAllowed(item?.Exe);
+            if (!OptionsDrawer.IsVisible) { Notify(ex.Message); return; }
+            LoadAllowed(item?.BlockName ?? item?.Exe);
             SettingsResult.Text = ex.Message;
             SettingsNotice.Visibility = Visibility.Visible;
         }

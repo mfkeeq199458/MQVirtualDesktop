@@ -23,8 +23,10 @@ static class UiReview
             L.UseHostLanguage(lang);
             string? copiedConfig = null;
             bool clipboardBusy = false;
+            var lists = Directory.CreateTempSubdirectory();
             var home = new Manager
             {
+                AppListDirectory = lists.FullName,
                 WriteMcpConfig = text =>
                 {
                     if (clipboardBusy) throw new System.Runtime.InteropServices.COMException();
@@ -63,39 +65,39 @@ static class UiReview
                 }
                 if (window == home)
                 {
-                    if (home.PauseAllButton.Visibility == Visibility.Visible)
-                    {
-                        var right = home.StatusPill.TranslatePoint(new(home.StatusPill.ActualWidth, 0), view);
-                        Check(home.PauseAllButton.TranslatePoint(new(), view).X - right.X >= 5, name + " status overlap");
-                    }
+                    if (home.OptionsDrawer.Visibility != Visibility.Visible)
+                        Visible(home.DesktopMore, home.OptionButton);
                     if (home.OptionsDrawer.Visibility == Visibility.Visible)
                     {
                         if (name == "advanced-login") Visible(home.Done, home.LoginHint, home.ManualButton, home.Saved, home.Fallback);
                         else if (name == "advanced-recovery") Visible(home.Done, home.Diagnosis, home.Restore, home.VersionText);
-                        else if (home.GeneralPanel.Visibility == Visibility.Visible) Visible(home.Done, home.AutoOpen, home.Resolution, home.LanguageChoice, home.CopyMcpConfigButton);
+                        else if (home.GeneralPanel.Visibility == Visibility.Visible) Visible(home.Done, home.AutoOpen, home.Resolution, home.Rotate, home.AppsButton);
+                        else if (home.AiPanel.Visibility == Visibility.Visible) Visible(home.CopySkill, home.CopyMcpConfigButton);
+                        else if (name == "blocklist") Visible(home.Done, home.AllowedList, home.AddName, home.ProcessNameInput, home.AppRemove, home.AppAdd);
                         else Visible(home.Done, home.AllowedList, home.AppAuto, home.AppStart, home.AppRemove, home.AppAdd);
                     }
                     else if (home.Home.Visibility == Visibility.Visible)
                     {
-                        Visible(home.HeroTitle, home.Parallel, home.Rotate, home.AppsButton, home.OptionButton);
-                        var content = (FrameworkElement)home.HeroTitle.Parent;
-                        Check(content.ActualHeight <= home.Hero.ActualHeight &&
-                            content.ActualWidth + content.Margin.Left <= home.Hero.ActualWidth + 1, name + " clipped content");
-                        if (home.LaunchActions.Visibility == Visibility.Visible) Visible(home.StartButton, home.FirstAuto.Visibility == Visibility.Visible ? home.FirstAuto : home.StatusText);
-                        if (home.CopySkill.Visibility == Visibility.Visible) Visible(home.CopySkill, home.SignOut, home.ViewDesktop);
-                        else if (name is "cleanup-only" or "measuring" or "lost") Visible(home.SignOut);
-                        else if (name == "pending-desktops") Visible(home.SignOut, home.DisplayAction);
-                        else Check(home.SignOut.Visibility == Visibility.Collapsed, name + " sign out must be hidden");
+                        if (home.ViewDesktop.Visibility == Visibility.Visible)
+                        {
+                            Visible(home.ViewDesktop, home.DesktopFull);
+                            Check(home.Hero.Visibility == Visibility.Collapsed, "desktop replaces welcome card");
+                        }
+                        else
+                        {
+                            Visible(home.HeroTitle);
+                            if (home.LaunchActions.Visibility == Visibility.Visible) Visible(home.StartButton);
+                            if (name == "pending-desktops") Visible(home.DisplayAction);
+                        }
                     }
                     else if (home.OverviewSelected)
                     {
-                        Visible(home.OverviewTab, home.OverviewCards, home.OverviewTitle, home.PauseAllButton);
+                        Visible(home.OverviewTab, home.OverviewCards, home.OverviewTitle, home.DesktopMore);
                         Check(home.DetailsPanel.Visibility == Visibility.Collapsed && home.OverviewCards.Items.Count == home.Tasks.Items.Count,
                             "overview and visible tasks");
                     }
                     else
                     {
-                        Visible(home.SignOut);
                         Visible(home.TaskActions, home.PreviewArea, home.ExpandPreview, home.Tasks, home.TaskTitle, home.TaskStatus, home.TaskDetail);
                         var title = home.TaskStatus.TranslatePoint(new(home.TaskStatus.ActualWidth, 0), view);
                         Check(home.TaskActions.TranslatePoint(new(), view).X - title.X >= 8, name + " action overlap");
@@ -107,7 +109,8 @@ static class UiReview
                 if (window == startup) Visible(startup.Search, startup.Clear, startup.Apply, startup.Count);
                 if (window == manual)
                 {
-                    Visible(manual.Entry, manual.Send, manual.Leave, manual.ReturnTask, manual.ViewArea);
+                    Visible(manual.Entry, manual.Send, manual.ReturnTask, manual.ViewArea);
+                    Check(manual.Leave.Visibility == Visibility.Collapsed, "one exit action");
                     Check(manual.Entry.ActualWidth >= 160 && manual.ViewArea.ActualHeight >= 145 &&
                         (manual.View.Source == null || manual.View.ActualHeight >= 145), name + " takeover");
                 }
@@ -136,7 +139,7 @@ static class UiReview
                     home.HostArguments(home.Fallback) == "host --fallback --skip-startup --adaptive", "skip ordinary startup by default");
                 Layout(home, "home");
                 Layout(home, "small", true);
-                home.NoticeText.Text = string.Join(" ", Enumerable.Repeat(L.Get("Prerequisites"), 5));
+                home.NoticeText.Text = string.Join(" ", Enumerable.Repeat(L.Get("DoctorUnknown"), 5));
                 home.Notice.Visibility = Visibility.Visible;
                 Layout(home, "login-notice", true);
                 home.Notice.Visibility = Visibility.Collapsed;
@@ -164,6 +167,9 @@ static class UiReview
                 home.OptionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Layout(home, "settings");
                 Layout(home, "settings-small", true);
+                Check(home.PreferencesScroll.ScrollableHeight == 0 &&
+                    home.Rotate.TranslatePoint(new(), home.Modes).X < home.Parallel.TranslatePoint(new(), home.Modes).X,
+                    "general settings fit in two columns without scrolling");
                 home.AdvancedSettings.IsExpanded = true;
                 home.PreferencesScroll.UpdateLayout();
                 home.PreferencesScroll.ScrollToVerticalOffset(home.AdvancedSettings.TranslatePoint(new(), home.GeneralPanel).Y);
@@ -173,6 +179,8 @@ static class UiReview
                 Layout(home, "advanced-recovery", true);
                 home.AdvancedSettings.IsExpanded = false;
                 home.PreferencesScroll.ScrollToTop();
+                home.SettingsPages.SelectedIndex = 2;
+                Layout(home, "mcp", true);
                 Check(home.CopyMcpConfigButton.IsEnabled && Equals(home.CopyMcpConfigButton.Content, L.Get("CopyConfig")), "MCP copy button");
                 home.CopyMcpConfigButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(copiedConfig != null && home.SettingsNotice.Visibility == Visibility.Visible &&
@@ -192,6 +200,7 @@ static class UiReview
                 home.Done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(home.SettingsNotice.Visibility == Visibility.Visible && home.OptionsDrawer.Visibility == Visibility.Visible &&
                     home.SettingsResult.Text == L.Get("InvalidSize"), "invalid resolution stays editable");
+                home.SettingsPages.SelectedIndex = 0;
                 home.PixelWidth.Text = "1920";
                 home.PixelHeight.Text = "1080";
                 home.SettingsNotice.Visibility = Visibility.Collapsed;
@@ -200,13 +209,26 @@ static class UiReview
                     "rotation independent of canvas preset");
                 home.Done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(home.OptionsDrawer.Visibility == Visibility.Collapsed, "options close");
-                home.OptionsDrawer.Visibility = home.AppPanel.Visibility = Visibility.Visible;
+                home.OptionsDrawer.Visibility = Visibility.Visible;
+                home.SettingsPages.SelectedIndex = 1;
                 home.GeneralPanel.Visibility = Visibility.Collapsed;
-                home.DrawerTitle.Text = L.Get("Apps");
-                home.AllowedList.ItemsSource = new[] { new AllowedApps.Item("Example.exe", "fixture") };
+                home.AllowedList.ItemsSource = new[] { new AllowedApps.Item("Example.exe") };
                 home.AllowedList.SelectedIndex = 0;
                 Check(home.AppAuto.IsChecked == false && !home.AppStart.IsEnabled, "manual app by default");
                 Layout(home, "apps", true);
+                home.AppTabs.SelectedIndex = 1;
+                home.ProcessNameInput.Text = "Example";
+                home.AddName.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(AppLists.Read(lists.FullName).Block.Single().Name == "Example.exe" &&
+                    home.ProcessNameInput.Text == "", "add blocked name");
+                Check(home.AppStart.Visibility == Visibility.Collapsed && home.AppAuto.Visibility == Visibility.Collapsed &&
+                    home.AppRemove.IsEnabled, "blocklist actions");
+                Layout(home, "blocklist", true);
+                home.AppRemove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(AppLists.Read(lists.FullName).Block.Length == 0 && !home.AppRemove.IsEnabled, "remove blocked name");
+                home.AppTabs.SelectedIndex = 0;
+                Check(home.AppAuto.Visibility == Visibility.Visible && home.NameEntry.Visibility == Visibility.Collapsed,
+                    "restore allowlist controls");
                 home.Done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 home.Parallel.IsChecked = true;
                 home.Display(new() { ["state"] = "connecting" }, null);
@@ -217,6 +239,17 @@ static class UiReview
                     home.HeroTitle.Text == L.Get("SigningOut"), "signing out");
                 Layout(home, "signing-out", true);
 
+                var child = new LocalSession.Child(1, 2, 123);
+                home.Display(null, null, child);
+                Check(home.SignOut.Visibility == Visibility.Visible && home.SignOut.IsEnabled &&
+                    home.LaunchActions.Visibility == Visibility.Collapsed && home.HeroTitle.Text == L.Get("SessionConflict"),
+                    "orphan desktop offers explicit sign-out");
+                Layout(home, "session-conflict", true);
+                home.Display(null, null);
+                Check(home.SignOut.Visibility == Visibility.Collapsed && home.LaunchActions.Visibility == Visibility.Visible,
+                    "cleared conflict restores start");
+                home.Display(new() { ["state"] = "connecting" }, null, child);
+                Check(home.SignOut.Visibility == Visibility.Collapsed, "sign-in is not a conflict");
                 var state = new JsonObject { ["state"] = "logged-in", ["started"] = 1L, ["childSession"] = 2 };
                 var tasks = new JsonArray();
                 var status = new JsonObject { ["tasks"] = tasks, ["session"] = 2, ["capacity"] = 1, ["exclusive"] = false };
@@ -236,15 +269,15 @@ static class UiReview
                 status.Remove("desktopControl");
                 status["pendingDesktops"] = 2;
                 home.Display(state, status);
-                Check(!home.Modes.IsEnabled && home.CopySkill.Visibility == Visibility.Collapsed &&
+                Check(!home.Modes.IsEnabled && home.ViewDesktop.Visibility == Visibility.Collapsed &&
                     home.ResizeCanvas.Visibility == Visibility.Collapsed &&
                     (string)home.DisplayAction.Content == L.Get("ReviewDesktops") &&
                     home.HeroDetail.Text == L.Get("PendingDesktops"), "pending-desktops");
                 Layout(home, "pending-desktops", true);
                 status.Remove("pendingDesktops");
                 status["cleanupOnly"] = true;
-                home.Display(state, status);
-                Check(!home.Modes.IsEnabled && home.CopySkill.Visibility == Visibility.Collapsed &&
+                home.Display(state, status, child);
+                Check(!home.Modes.IsEnabled && home.ViewDesktop.Visibility == Visibility.Collapsed &&
                     home.SignOut.Visibility == Visibility.Visible && home.ResizeCanvas.Visibility == Visibility.Collapsed &&
                     home.HeroDetail.Text == L.Get("OnlySignOut"), "cleanup-only");
                 Layout(home, "cleanup-only", true);
@@ -269,15 +302,21 @@ static class UiReview
                 home.DisplayDetails.IsExpanded = false;
                 status["resizing"] = true;
                 home.Display(state, status);
-                Check(home.SignOut.IsEnabled && !home.Modes.IsEnabled &&
-                    home.CopySkill.Visibility == Visibility.Collapsed && home.ResizeCanvas.IsEnabled &&
+                Check(home.SignOut.Visibility == Visibility.Collapsed && !home.Modes.IsEnabled &&
+                    home.ViewDesktop.Visibility == Visibility.Collapsed && home.ResizeCanvas.IsEnabled &&
                     (string)home.ResizeCanvas.Content == L.Get("MeasureAgain") &&
                     home.DisplayDetails.Visibility == Visibility.Collapsed && home.HeroDetail.Text == L.Get("Measuring"), "measurement gate");
                 Layout(home, "measuring", true);
                 status.Remove("resizing");
                 var lost = state.DeepClone().AsObject();
                 lost["state"] = "disconnected";
-                home.Display(lost, null);
+                home.Display(lost, null, child with { Id = 3 });
+                Check(home.SignOut.Visibility == Visibility.Collapsed, "wrong child");
+                lost["usage"] = new JsonObject { ["recovering"] = "lock" };
+                home.Display(lost, null, child);
+                Check(home.SignOut.Visibility == Visibility.Collapsed, "lock recovery is not a conflict");
+                lost.Remove("usage");
+                home.Display(lost, null, child);
                 Check(home.DisplayAction.Visibility == Visibility.Visible && home.Modes.IsEnabled == false &&
                     home.SignOut.IsEnabled && (string)home.DisplayAction.Content == L.Get("Reconnect"), "reconnect or sign out");
                 Layout(home, "lost", true);
@@ -296,7 +335,12 @@ static class UiReview
                 finally { summary.Close(); }
                 var denied = state.DeepClone().AsObject();
                 denied["detail"] = SessionShutdown.Notice("window");
-                home.Display(denied, status);
+                denied["usage"] = new JsonObject { ["desktop"] = "signing_out" };
+                home.Display(denied, status, child);
+                Check(home.SignOut.Visibility == Visibility.Collapsed, "no duplicate sign-out during shutdown");
+                denied.Remove("usage");
+                home.Display(denied, status, child);
+                Check(home.SignOut.Visibility == Visibility.Visible, "sign-out conflict");
                 Check(home.Notice.Visibility == Visibility.Visible && home.ReviewSignOut.Visibility == Visibility.Visible &&
                     home.ReviewSignOut.IsEnabled && home.NoticeText.Text == L.Get("EndNewWindow") &&
                     SessionShutdown.Notice("untrusted-body") == L.Get("EndCancelled") &&
@@ -304,7 +348,7 @@ static class UiReview
                 Layout(home, "blocked-signout", true);
                 home.Notice.Visibility = Visibility.Collapsed;
                 home.Display(state, status);
-                var logout = home.Confirmation.Ask(home.MainView, L.Get("SignOut"), L.Format("ConfirmSignOut", 2), L.Get("SignOut"), true);
+                var logout = home.AskSignOut(2);
                 Check(!home.MainView.IsEnabled && !logout.IsCompleted, "confirmation covers the manager");
                 Layout(home, "confirm-signout", true);
                 home.Confirmation.Decline.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -323,7 +367,10 @@ static class UiReview
                 home.Display(state, status);
                 Check(home.ViewDesktop.Visibility == Visibility.Collapsed && home.ControlDesktop.Visibility == Visibility.Collapsed,
                     "desktop hidden during tasks");
-                Check(home.SignOut.IsEnabled && home.SignOut.Visibility == Visibility.Visible, "manual sign-out during tasks");
+                home.Display(state, status, child);
+                Check(home.SignOut.Visibility == Visibility.Collapsed, "healthy tasks hide sign-out");
+                home.Display(denied, status, child);
+                Check(home.SignOut.IsEnabled && home.SignOut.Visibility == Visibility.Visible, "blocked exit during tasks");
                 var cancelDuringTasks = home.AskSignOut(2);
                 Check(home.Confirmation.Visibility == Visibility.Visible && !home.MainView.IsEnabled &&
                     home.Confirmation.Question.Text == L.Format("ConfirmEmergency", 2), "manual sign-out targets child");
@@ -337,7 +384,7 @@ static class UiReview
                 home.Display(state, status);
                 Check(home.Tasks.SelectedIndex == 1 && home.TaskDetail.Text.Contains("Editor") &&
                     !home.Tasks.SelectedItem.ToString()!.Contains(question) && home.HelpText.Text.Contains(question) &&
-                    (string)home.PauseButton.Content == L.Get("Resume"), "request and resume");
+                    (string)home.PauseButton.Header == L.Get("Resume"), "request and resume");
                 Layout(home, "tasks");
                 Layout(home, "tasks-small", true);
                 status["launchId"] = (string?)state["launchId"];
@@ -363,20 +410,15 @@ static class UiReview
                 Check(Caption().Contains("Calendar"), "cycle forward");
                 home.CycleTask(true);
                 Check(Caption().Contains("Editor"), "cycle backward");
-                home.HideTab("task1");
                 home.Display(state, status);
-                Check(home.OpenCount == 3 && home.Hidden("task1") && Caption().Contains("Editor"), "hide non-selected");
                 home.ChooseTask("task1");
-                Check(home.OpenCount == 4 && Caption().Contains("Notes"), "reopen hidden tab");
+                Check(home.OpenCount == 4 && Caption().Contains("Notes"), "select task tab");
                 home.CycleTask(true);
                 Check(home.OverviewSelected && home.FrameImage.Source == null, "fixed overview tab");
                 Layout(home, "overview", true);
                 home.Display(state, status);
                 Check(home.OverviewSelected, "refresh kept overview");
                 home.CycleTask(false);
-                foreach (int n in Enumerable.Range(1, 4)) home.HideTab("task" + n);
-                Check(home.OverviewSelected && home.OpenCount == 0 && home.Tasks.Items.Count == 4, "last closed tab preserves tasks");
-                Layout(home, "tabs-hidden", true);
                 foreach (int n in new[] { 1, 3, 4, 2 }) home.ChooseTask("task" + n);
                 status["rotation"] = true;
                 status["activeKey"] = "task4";
@@ -489,7 +531,7 @@ static class UiReview
                 tasks[1]!["requestId"] = "test";
                 home.Display(state, status);
                 home.ShowFrame("task2", frame);
-                Check(home.FrameImage.Source == null && !home.Pin.IsEnabled && !home.Full.IsEnabled &&
+                Check(home.FrameImage.Source == null && !home.PopOut.IsEnabled && !home.ExpandPreview.IsEnabled &&
                     !home.ExpandPreview.IsEnabled && !home.PopOut.IsEnabled &&
                     !home.HelpText.Text.Contains(question), "private preview isolation");
                 Layout(home, "private", true);
@@ -499,7 +541,7 @@ static class UiReview
                 home.Tasks.SelectedIndex = 2;
                 home.ShowFrame("task2", frame);
                 Check(home.FrameImage.Source == null && home.TakeButton.IsEnabled && !home.EndButton.IsEnabled &&
-                    (string)home.TakeButton.Content == L.Get("PauseAndTake") && home.PauseButton.IsEnabled, "busy and stale preview");
+                    (string)home.TakeButton.Content == L.Get("Takeover") && home.PauseButton.IsEnabled, "busy and stale preview");
                 Check(home.PreviewHint.Text == L.Get("WaitingPreview"), "busy preview loading");
                 home.ShowFrame("task3", frame);
                 Check(home.FrameImage.Source == frame && home.PreviewHint.Visibility == Visibility.Collapsed, "live busy preview");
@@ -611,13 +653,14 @@ static class UiReview
                 tasks.RemoveAt(0);
                 home.Display(state, status);
                 Check(home.Tasks.SelectedIndex == 0 && home.HelpText.Text.Contains(question) &&
-                    home.CopyNext.Visibility == Visibility.Visible, "retain selection by identity");
+                    home.Tasks.Items.Count > 0, "retain selection by identity");
                 Layout(home, "tasks-free");
                 tasks[0]!["manual"] = true;
                 home.Display(state, status);
                 home.ShowFrame("task2", frame);
                 Check(home.FrameImage.Source == null && home.PreviewHint.Text == L.Get("ManualActive") &&
-                    !home.TaskActions.IsEnabled, "other operator");
+                    !home.TakeButton.IsEnabled && !home.EndButton.IsEnabled && !home.PauseButton.IsEnabled &&
+                    home.More.IsEnabled && home.ForceEndButton.IsEnabled, "other operator");
                 foreach (var (key, session) in new[] { ("task2", 2), ("task3", 3), ("removed", 2) })
                 {
                     bool blocked = false;
@@ -677,12 +720,10 @@ static class UiReview
                     Check(rejected, "reject resume on detached, wrong session, removed or running task");
                 }
                 var priorKey = (string)tasks[0]!["key"]!;
-                home.HideTab(priorKey);
                 tasks[0]!["key"] = "reassigned";
                 tasks[0]!["requestId"] = null;
                 tasks[0]!["request"] = null;
                 home.Display(state, status);
-                Check(!home.Hidden("reassigned") && !home.Hidden(priorKey), "slot inherited a hidden tab");
                 home.ChooseTask("reassigned");
                 home.ShowFrame(priorKey, frame);
                 Check(home.FrameImage.Source == null, "stale image after slot reuse");
@@ -697,11 +738,11 @@ static class UiReview
                 manual.ShowFrame(frame);
                 Layout(manual, "takeover");
                 Layout(manual, "takeover-small", true);
-                var resume = manual.Confirmation.Ask(manual.MainView, manual.Title, L.Get("ConfirmResume"), L.Get("ResumeHere"));
-                Layout(manual, "confirm-resume", true);
-                Check(!manual.Leave.IsEnabled && !resume.IsCompleted, "disable actions behind the confirmation");
+                var confirmEnd = manual.Confirmation.Ask(manual.MainView, manual.Title, L.Get("ConfirmEnd"), L.Get("EndTask"), true);
+                Layout(manual, "confirm-end-task", true);
+                Check(!manual.ReturnTask.IsEnabled && !confirmEnd.IsCompleted, "disable actions behind the confirmation");
                 manual.Confirmation.Approve.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(resume.Result && manual.Leave.IsEnabled && manual.Confirmation.Subject.Text.Length == 0, "approve and clear the target");
+                Check(confirmEnd.Result && manual.ReturnTask.IsEnabled && manual.Confirmation.Subject.Text.Length == 0, "approve and clear the target");
                 manual.Request.Text = new string(lang == "zh" ? '测' : 'W', 500);
                 Layout(manual, "takeover-long", true);
                 Check(!manual.Send.IsEnabled, "empty masked input");
@@ -726,7 +767,7 @@ static class UiReview
                 startup.Clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(!startup.Clear.IsEnabled && first.IsChecked == false, "clear hidden items");
             }
-            finally { startup.Close(); manual.Close(); home.Close(); }
+            finally { startup.Close(); manual.Close(); home.Close(); lists.Delete(true); }
         }
         L.UseHostLanguage(original);
         app.Shutdown();

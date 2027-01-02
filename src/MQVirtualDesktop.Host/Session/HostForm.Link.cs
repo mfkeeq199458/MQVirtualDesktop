@@ -155,13 +155,7 @@ public sealed partial class HostForm
         try
         {
             if (lost && power.Status == "failed") UpdatePower(null);
-            bool conflict = watch?.Conflict == true;
-            watch?.Sample(Common.State.BoundChild);
-            if (!conflict && watch?.Conflict == true && !lost)
-            {
-                Common.State.Write("logged-in", LoginNotice(), _width, _height);
-                ShowWarning(L.Get("ParentConflict"));
-            }
+            watch?.Sample(Common.State.BoundChild, sameLogin: Common.State.CleanupOnly || ending ? null : SameLogin);
             if (Common.NoChild())
             {
                 // 暂时查询不到会话号不能等同于已注销。原进程仍活着时保留宿主。
@@ -423,6 +417,9 @@ public sealed partial class HostForm
             case "control" when !Common.Testing:
                 ShowControl();
                 return new() { ["accepted"] = true, ["window"] = Handle.ToInt64() };
+            case "exit" when !Common.Testing:
+                BeginInvoke(() => ExitFromTray(this, EventArgs.Empty));
+                break;
             case "release" when !Common.Testing: HideControl(true); break;
             case "reconnect": Reconnect(); break;
             case "cancel" when !_loggedIn: CancelLogin(); break;

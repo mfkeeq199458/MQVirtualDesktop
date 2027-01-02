@@ -63,7 +63,6 @@ try {
         }
     }
     finally { $skill.Dispose() }
-    '@start "" "%~dp0MQVirtualDesktop.Host.exe" emergency-signout' | Set-Content -LiteralPath (Join-Path $out '注销桌面.cmd') -Encoding ascii
     Copy-Item -LiteralPath 'tools/Setup-MQVirtualDesktop.ps1' -Destination $out
     Copy-Item -LiteralPath 'LICENSE' -Destination $out
     Copy-Item -LiteralPath 'CHANGELOG.md' -Destination "$out/版本更新.md"
@@ -75,7 +74,7 @@ try {
     $expected = @(
         'MQVirtualDesktop.exe', 'MQVirtualDesktop.dll', 'MQVirtualDesktop.deps.json', 'MQVirtualDesktop.runtimeconfig.json',
         'MQVirtualDesktop.Host.exe', 'MQVirtualDesktop.Host.dll', 'MQVirtualDesktop.Host.deps.json', 'MQVirtualDesktop.Host.runtimeconfig.json',
-        '注销桌面.cmd', 'MQVirtualDesktop-skill.zip', 'Setup-MQVirtualDesktop.ps1',
+        'MQVirtualDesktop-skill.zip', 'Setup-MQVirtualDesktop.ps1',
         '使用说明.md', 'UserGuide.md', '版本更新.md', 'LICENSE'
     )
     $expected += $pictures | ForEach-Object { "images/$_" }

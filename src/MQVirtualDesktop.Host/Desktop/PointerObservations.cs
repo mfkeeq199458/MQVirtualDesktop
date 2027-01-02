@@ -31,7 +31,7 @@ sealed class PointerObservations
     {
         lock (gate)
         {
-            if (expected != epoch || layer.Shielded && !manual) throw FrameScene.Stale();
+            if (expected != epoch) throw FrameScene.Stale();
             int life = manual ? 15000 : 90000;
             var frame = new Observation(Guid.NewGuid().ToString("N"), epoch, SessionLink.Connection, Layers.LayoutVersion,
                 Layers.Dpi, Environment.TickCount64 + life, manual, manual || zoom != 1 || region != layer.Tile,
@@ -54,7 +54,7 @@ sealed class PointerObservations
         lock (gate)
         {
             var frame = frames.FirstOrDefault(f => f.Id == id && !f.Manual);
-            if (frame?.Baseline == null || layer.Shielded || frame.Epoch != epoch || frame.Connection != SessionLink.Connection ||
+            if (frame?.Baseline == null || frame.Epoch != epoch || frame.Connection != SessionLink.Connection ||
                 frame.Layout != Layers.LayoutVersion || frame.Dpi != Layers.Dpi || frame.Expires <= Environment.TickCount64 ||
                 !layer.Tile.Contains(frame.Region) || request.ContainsKey("x") && DesktopWindows.RegionOf(layer.Tile, request) != frame.Region)
                 throw FrameScene.Stale();

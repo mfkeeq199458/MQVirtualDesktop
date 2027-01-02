@@ -16,10 +16,10 @@ sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent, bo
     }
     bool fixtureStarted;
 
-    public static void Run(bool testing = false, bool verifyCodex = false, bool shared = false, bool compact = false)
+    public static void Run(bool testing = false, bool verifySession = false, bool shared = false, bool compact = false)
     {
-        var verificationOwner = testing && !verifyCodex ? Guid.NewGuid().ToString("N") : null;
-        var server = new Mcp(testing, verificationOwner, AgentBinding.ForStdio(shared, verifyCodex), compact);
+        var verificationOwner = testing && !verifySession ? Guid.NewGuid().ToString("N") : null;
+        var server = new Mcp(testing, verificationOwner, new AgentBinding(AgentBinding.ParentName(), shared), compact);
         try { server.Serve(); }
         finally { server.client.Dispose(); server.usage.Dispose(); }
     }
@@ -177,11 +177,12 @@ sealed class Mcp(bool testing, string? verificationOwner, AgentBinding agent, bo
                         else
                         {
                             var exe = ((string)args["command"]!).Replace('/', '\\');
-                            LaunchTarget.Validate(exe);
+                            using var validated = LaunchTarget.OpenValidated(exe);
+                            AppLists.RequirePermitted(validated.Name);
                             q["command"] = exe;
                         }
                     }
-                    catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+                    catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or InvalidDataException or UnauthorizedAccessException)
                     {
                         return Text(ex.Message, true);
                     }

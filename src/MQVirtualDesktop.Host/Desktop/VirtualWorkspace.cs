@@ -259,7 +259,7 @@ static partial class VirtualWorkspace
             {
                 if (DwmFlush() < 0) throw Failed();
                 var frame = FrameOf(windows[0]);
-                using var fresh = ScreenCapture.TileBitmap(layer, frame, out _, privateView: layer.Shielded);
+                using var fresh = ScreenCapture.TileBitmap(layer, frame, out _);
                 CheckGroup(layer, services);
                 if (fresh.Size != frame.Size || !Layers.StartedByLayer(layer, GetForegroundWindow())) throw Failed();
                 layer.SwitchFrameMs = start.ElapsedMilliseconds;

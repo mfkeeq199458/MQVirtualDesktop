@@ -16,9 +16,13 @@
                         <Border DockPanel.Dock="Right" Width="1" Height="22" Background="{StaticResource Line}" Margin="12,0"/>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
                                     WindowChrome.IsHitTestVisibleInChrome="True">
-                            <Button x:Name="PauseAllButton" Visibility="Collapsed" Foreground="{StaticResource Red}"
-                                    Margin="0,0,6,0" FontSize="13" Padding="12,0" Click="PauseEverything" Content="{ui:Loc PauseAll}"/>
-                            <Button x:Name="AppsButton" Style="{StaticResource Quiet}" Click="ShowOptions" Padding="12,0" Content="{ui:Loc Apps}"/>
+                            <Button x:Name="SignOut" Click="ConfirmSignOut" Visibility="Collapsed" Content="{ui:Loc SignOut}"
+                                    Foreground="{StaticResource Red}" BorderBrush="#F2CDD2" Background="#FFF6F6"
+                                    Padding="12,0" Margin="0,0,8,0" ToolTip="{ui:Loc Emergency}"/>
+                            <Button x:Name="ControlDesktop" Visibility="Collapsed" Click="ControlClick" Padding="16,0"
+                                    Style="{StaticResource Primary}" Content="{ui:Loc ControlDesktop}"/>
+                            <Button x:Name="DesktopFull" Visibility="Collapsed" Click="OpenDesktop" Style="{StaticResource Quiet}"
+                                    Content="{ui:Loc DeskFull}" Margin="6,0"/>
                             <Button x:Name="OptionButton" Style="{StaticResource Quiet}" Click="ShowOptions"
                                     AutomationProperties.Name="{ui:Loc Options}" ToolTip="{ui:Loc Options}">
                                 <StackPanel Orientation="Horizontal">
@@ -26,8 +30,16 @@
                                     <TextBlock Text="{ui:Loc Settings}" Margin="7,0,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="SignOut" Padding="10,0" Foreground="{StaticResource Red}" Visibility="Collapsed"
-                                    Style="{StaticResource Quiet}" Click="TaskCommand" Content="{ui:Loc SignOut}"/>
+                            <Button x:Name="DesktopMore" Content="•••" Style="{StaticResource Quiet}" Click="MoreActions"
+                                    AutomationProperties.Name="{ui:Loc MoreActions}" ToolTip="{ui:Loc MoreActions}">
+                                <Button.ContextMenu>
+                                    <ContextMenu Style="{StaticResource ActionMenu}">
+                                        <MenuItem x:Name="AppBrowse" Header="{ui:Loc BrowseApp}" Click="UpdateAllowed" IsEnabled="False"/>
+                                        <Separator/>
+                                        <MenuItem Header="{ui:Loc ExitApp}" Click="ExitApplication" Foreground="{StaticResource Red}"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
                         </StackPanel>
                         <Viewbox Margin="22,0,10,0" HorizontalAlignment="Left" StretchDirection="DownOnly">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -57,47 +69,39 @@
                         </ScrollViewer>
                     </DockPanel>
                 </Border>
-                <Grid x:Name="Home" Grid.Row="2" Margin="32,12" MaxWidth="730">
-                    <Border x:Name="Hero" Style="{StaticResource Card}" VerticalAlignment="Center" Padding="32,22">
-                        <StackPanel>
-                            <TextBlock x:Name="HeroTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="HeroDetail" Style="{StaticResource Subtle}" TextWrapping="Wrap" MaxHeight="76" Margin="0,8,0,12"/>
-                            <TextBlock Text="{ui:Loc TaskLayout}" FontWeight="SemiBold" Margin="0,5,0,0"/>
-                            <UniformGrid Columns="2" x:Name="Modes" Height="76">
-                                <RadioButton x:Name="Rotate" Checked="ChangeMode" VerticalContentAlignment="Center" Padding="7,0">
-                                    <StackPanel>
-                                        <TextBlock FontWeight="SemiBold" Text="{ui:Loc Rotation}"/>
-                                        <TextBlock Style="{StaticResource Subtle}" x:Name="RotateHint" Text="{ui:Loc RotationSummary}" Margin="0,5,0,0"/>
-                                    </StackPanel>
-                                </RadioButton>
-                                <RadioButton x:Name="Parallel" Checked="ChangeMode" VerticalContentAlignment="Center" Padding="7,0">
-                                    <StackPanel>
-                                        <TextBlock FontWeight="SemiBold" Text="{ui:Loc Parallel}"/>
-                                        <TextBlock Style="{StaticResource Subtle}" Text="{ui:Loc ParallelSummary}" Margin="0,5,0,0"/>
-                                    </StackPanel>
-                                </RadioButton>
-                            </UniformGrid>
-                            <CheckBox x:Name="FirstAuto" Visibility="Collapsed" Margin="0,5,0,6" Content="{ui:Loc AutoOpen}" IsChecked="True"/>
-                            <StackPanel x:Name="LaunchActions" Orientation="Horizontal" Margin="0,12,0,0">
-                                <Button x:Name="StartButton" Style="{StaticResource Primary}" Click="StartHost" Padding="24,0" Height="42" Content="{ui:Loc Start}"/>
+                <Grid x:Name="Home" Grid.Row="2" Margin="18,10,18,0">
+                    <Grid x:Name="ViewDesktop" Background="{StaticResource Ink}" Visibility="Collapsed">
+                        <Image x:Name="DesktopImage" Stretch="Uniform" AutomationProperties.Name="{ui:Loc ReadOnly}"/>
+                        <TextBlock x:Name="DesktopHint" Text="{ui:Loc WaitingPreview}" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Border x:Name="Hero" MaxWidth="780" Style="{StaticResource Card}" VerticalAlignment="Center" Padding="32,22">
+                        <DockPanel>
+                            <ContentControl DockPanel.Dock="Right" Width="264" Margin="24,0,0,0" VerticalAlignment="Center"
+                                            Focusable="False" Visibility="{Binding Visibility, ElementName=LaunchActions}">
+                                <ContentControl.Resources>
+                                    <ResourceDictionary Source="DesktopArt.xaml"/>
+                                </ContentControl.Resources>
+                                <ContentControl.Content>
+                                    <StaticResource ResourceKey="DesktopScene"/>
+                                </ContentControl.Content>
+                            </ContentControl>
+                            <StackPanel>
+                                <TextBlock x:Name="HeroTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="HeroDetail" Style="{StaticResource Subtle}" TextWrapping="Wrap" MaxHeight="116" LineHeight="21" Margin="0,8,0,12"/>
+                                <CheckBox x:Name="FirstAuto" Style="{StaticResource SettingSwitch}" HorizontalAlignment="Left" Visibility="Collapsed" Content="{ui:Loc AutoOpen}" IsChecked="True"/>
+                                <StackPanel x:Name="LaunchActions" Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button x:Name="StartButton" Style="{StaticResource Primary}" Click="StartHost" Padding="24,0" Height="42" Content="{ui:Loc Start}"/>
+                                </StackPanel>
+                                <Expander x:Name="DisplayDetails" Header="{ui:Loc DisplayDetails}" Visibility="Collapsed" Margin="0,14,0,0">
+                                    <TextBlock x:Name="DisplayMetrics" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="20,5,0,0"/>
+                                </Expander>
+                                    <Button x:Name="ResizeCanvas" Click="DisplayCommand" Visibility="Collapsed" Content="{ui:Loc MeasureAgain}" HorizontalAlignment="Left"/>
+                                    <Button x:Name="DisplayAction" Click="DisplayCommand" HorizontalAlignment="Left" Margin="0,14,0,0"
+                                            Visibility="Collapsed" Style="{StaticResource Primary}"/>
+                                    <ProgressBar x:Name="Progress" Height="4" IsIndeterminate="True" Margin="0,22,25,0"
+                                                 Foreground="{StaticResource Blue}" Background="#D0DFF9" Visibility="Collapsed"/>
                             </StackPanel>
-                            <WrapPanel>
-                                <Button x:Name="ControlDesktop" Visibility="Collapsed" Click="ControlClick" Height="42" Padding="20,0"
-                                        Style="{StaticResource Primary}" Content="{ui:Loc ControlDesktop}"/>
-                                <Button x:Name="ViewDesktop" Margin="8,0,0,0" Click="OpenDesktop" Content="{ui:Loc ViewDesktop}"/>
-                                <Button x:Name="CopySkill" Margin="10,0,0,0" Visibility="Collapsed" Click="CopyCommand" Height="42" Padding="14,0">
-                                    <TextBlock x:Name="CopyText" Text="{ui:Loc CopySkill}"/>
-                                </Button>
-                            </WrapPanel>
-                            <Expander x:Name="DisplayDetails" Header="{ui:Loc DisplayDetails}" Visibility="Collapsed" Margin="0,14,0,0">
-                                <TextBlock x:Name="DisplayMetrics" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="20,5,0,0"/>
-                            </Expander>
-                                <Button x:Name="ResizeCanvas" Click="DisplayCommand" Visibility="Collapsed" Content="{ui:Loc MeasureAgain}" HorizontalAlignment="Left"/>
-                                <Button x:Name="DisplayAction" Click="DisplayCommand" HorizontalAlignment="Left" Margin="0,14,0,0"
-                                        Visibility="Collapsed" Style="{StaticResource Primary}"/>
-                                <ProgressBar x:Name="Progress" Height="4" IsIndeterminate="True" Margin="0,22,25,0"
-                                             Foreground="{StaticResource Blue}" Background="#D0DFF9" Visibility="Collapsed"/>
-                        </StackPanel>
+                        </DockPanel>
                     </Border>
                 </Grid>
                 <Grid x:Name="Workspace" Grid.Row="2" Margin="22,12,22,2" Visibility="Collapsed">
@@ -110,9 +114,6 @@
                                 <TextBlock x:Name="TaskCount" FontSize="11" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="CopyNext" DockPanel.Dock="Right" Margin="8,0,0,0" Click="CopyCommand" Padding="12,0"
-                                ToolTip="{ui:Loc NextHint}" Visibility="Collapsed" Foreground="{StaticResource Blue}"
-                                Content="{ui:Loc NextCommand}"/>
                         <ListBox x:Name="Tasks" BorderThickness="0" Background="Transparent" Padding="0" MinHeight="56"
                                  ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                  ScrollViewer.CanContentScroll="False" VirtualizingPanel.IsVirtualizing="False" PreviewMouseWheel="ScrollTabs"
@@ -123,7 +124,7 @@
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem">
                                     <EventSetter Event="PreviewMouseLeftButtonDown" Handler="ClickSelectedTab"/>
-                                    <Setter Property="Visibility" Value="{Binding TabVisibility}"/>
+                                    <EventSetter Event="PreviewMouseRightButtonDown" Handler="TaskMenu"/>
                                     <Setter Property="AutomationProperties.Name" Value="{Binding Caption}"/>
                                     <Setter Property="Cursor" Value="Hand"/>
                                     <Setter Property="Template">
@@ -152,11 +153,6 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <DockPanel>
-                                        <Button DockPanel.Dock="Right" Width="24" Height="27" MinHeight="0" Padding="0" VerticalAlignment="Center"
-                                                Click="HideTask" Style="{StaticResource Quiet}" AutomationProperties.Name="{ui:Loc HideTab}"
-                                                ToolTip="{ui:Loc HideTab}">
-                                            <Path Data="M0 0 L9 9 M0 9 L9 0" Stroke="{StaticResource Muted}" StrokeThickness="1.45"/>
-                                        </Button>
                                         <StackPanel ToolTip="{Binding Caption}">
                                             <TextBlock Text="{Binding Tab}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
                                                        FontSize="13" Foreground="{StaticResource Ink}"/>
@@ -222,20 +218,18 @@
                                 <RowDefinition/><RowDefinition Height="49"/>
                             </Grid.RowDefinitions>
                             <StackPanel x:Name="TaskActions" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                <Button x:Name="PauseButton" Click="TaskCommand" Padding="13,0"/>
                                 <Button x:Name="TakeButton" Style="{StaticResource Primary}" Content="{ui:Loc Takeover}" Click="TaskCommand" Margin="9,0"/>
-                                <Button x:Name="EndButton" Foreground="{StaticResource Red}" Style="{StaticResource Quiet}"
-                                        Content="{ui:Loc EndTask}" Click="TaskCommand"/>
+                                <Button x:Name="ExpandPreview" Click="PinTask" Style="{StaticResource Quiet}" Content="{ui:Loc DeskFull}" ToolTip="{ui:Loc PreviewGestures}"/>
                                 <Button x:Name="More" Content="•••" ToolTip="{ui:Loc MoreActions}" AutomationProperties.Name="{ui:Loc MoreActions}"
                                         Style="{StaticResource Quiet}" Click="MoreActions">
                                     <Button.ContextMenu>
-                                        <ContextMenu>
-                                            <MenuItem x:Name="PrivateButton" Header="{ui:Loc PrivateControl}" ToolTip="{ui:Loc PrivateHint}" Click="TaskCommand"/>
+                                        <ContextMenu Style="{StaticResource ActionMenu}">
+                                            <MenuItem x:Name="PauseButton" Header="{ui:Loc Pause}" Click="TaskCommand"/>
+                                            <MenuItem x:Name="PopOut" Header="{ui:Loc PopOutTask}" Click="PinTask"/>
                                             <MenuItem x:Name="HistoryButton" Header="{ui:Loc History}" Click="ReviewActivity"/>
                                             <Separator/>
-                                            <MenuItem x:Name="PopOut" Header="{ui:Loc PopOutTask}" Click="PinTask"/>
-                                            <MenuItem x:Name="Pin" Header="{ui:Loc PinTask}" Click="PinTask"/>
-                                            <MenuItem x:Name="Full" Header="{ui:Loc FullTask}" Click="PinTask"/>
+                                            <MenuItem x:Name="EndButton" Header="{ui:Loc EndTask}" Click="TaskCommand"/>
+                                            <MenuItem x:Name="ForceEndButton" Header="{ui:Loc ForceEnd}" Click="TaskCommand" Foreground="{StaticResource Red}"/>
                                         </ContextMenu>
                                     </Button.ContextMenu>
                                 </Button>
@@ -266,17 +260,6 @@
                                            VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="12,0" IsHitTestVisible="False"/>
                             </Grid>
                             <DockPanel Grid.Row="3">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <StackPanel.Resources>
-                                        <Style TargetType="Button" BasedOn="{StaticResource Quiet}">
-                                            <Setter Property="MinHeight" Value="32"/><Setter Property="FontSize" Value="12"/>
-                                            <Setter Property="Padding" Value="9,0"/>
-                                        </Style>
-                                    </StackPanel.Resources>
-                                    <Button x:Name="ForceEndButton" Click="TaskCommand" Content="{ui:Loc ForceEnd}" Foreground="{StaticResource Red}"/>
-                                    <Button x:Name="SwitchDesktop" Click="ActivateTask" Content="{ui:Loc SwitchDesktop}"/>
-                                    <Button x:Name="ExpandPreview" Click="PinTask" Content="{ui:Loc DeskFull}" ToolTip="{ui:Loc PreviewGestures}"/>
-                                </StackPanel>
                                 <TextBlock x:Name="TaskDetail" Style="{StaticResource Subtle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                             </DockPanel>
                         </Grid>
@@ -302,41 +285,79 @@
                 </Border>
                 <Grid x:Name="OptionsDrawer" Grid.RowSpan="4" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
                     <Border Background="#4B142341" MouseLeftButtonDown="CloseDrawer" WindowChrome.IsHitTestVisibleInChrome="True"/>
-                    <Border HorizontalAlignment="Right" Width="435" Background="White" Padding="26,0"
+                    <Border HorizontalAlignment="Right" Width="464" Background="White" Padding="28,0"
                             WindowChrome.IsHitTestVisibleInChrome="True">
                         <DockPanel>
-                            <DockPanel DockPanel.Dock="Top" Height="74">
+                            <DockPanel DockPanel.Dock="Top" Height="68">
                                 <Button x:Name="Done" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Foreground="{StaticResource Blue}"
                                         VerticalAlignment="Center" Click="CloseDrawer" Content="{ui:Loc Done}"/>
-                                <TextBlock x:Name="DrawerTitle" Text="{ui:Loc Options}" Style="{StaticResource Title}"/>
+                                <TextBlock x:Name="DrawerTitle" FontSize="22" Text="{ui:Loc Options}" Style="{StaticResource Title}"/>
                             </DockPanel>
+                            <TabControl Style="{StaticResource PageStrip}" x:Name="SettingsPages" DockPanel.Dock="Top" SelectionChanged="SettingsPageChanged" Margin="0,0,0,20">
+                                <TabItem Header="{ui:Loc General}" Padding="12,6"/>
+                                <TabItem x:Name="AppsButton" Header="{ui:Loc Apps}" Padding="12,6"/>
+                                <TabItem Header="{ui:Loc AiSetup}" Padding="12,6"/>
+                            </TabControl>
                             <ScrollViewer DockPanel.Dock="Top" x:Name="SettingsNotice" Visibility="Collapsed" MaxHeight="84"
                                           VerticalScrollBarVisibility="Auto" Background="{StaticResource BlueTint}" Margin="0,0,0,12">
                                 <TextBlock x:Name="SettingsResult" Margin="12,8" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                             </ScrollViewer>
-                            <ScrollViewer x:Name="PreferencesScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,10,20">
+                            <ScrollViewer x:Name="PreferencesScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,10,9">
                                 <StackPanel>
                                     <StackPanel x:Name="AppPanel">
-                                        <TextBlock Style="{StaticResource Title}" Text="{ui:Loc QuickRun}"/>
-                                        <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Text="{ui:Loc QuickRunHint}" Margin="0,6,0,0"/>
-                                        <Button x:Name="AppBrowse" Content="{ui:Loc BrowseApp}" Click="UpdateAllowed"
-                                                HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,0" IsEnabled="False"/>
-                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,18"/>
-                                        <TextBlock Style="{StaticResource Title}" Text="{ui:Loc AllowedTitle}" Margin="0,0,0,6"/>
-                                        <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Text="{ui:Loc AllowedHint}" Margin="0,0,0,8"/>
-                                        <ListBox x:Name="AllowedList" SelectionChanged="SelectAllowed" Height="110" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                                  AutomationProperties.Name="{ui:Loc AllowedTitle}">
-                                            <ListBox.ItemTemplate>
-                                                <DataTemplate>
-                                                    <DockPanel ToolTip="{Binding Exe}">
-                                                        <Image Width="20" Height="20" Source="{Binding Image}" Margin="0,0,8,0"/>
-                                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-                                                    </DockPanel>
-                                                </DataTemplate>
-                                            </ListBox.ItemTemplate>
-                                        </ListBox>
-                                        <CheckBox x:Name="AppAuto" Content="{ui:Loc AutoApp}" Click="UpdateAllowed"
-                                                  IsEnabled="False" Margin="0,10,0,8"/>
+                                        <TabControl Style="{StaticResource ListSwitch}" x:Name="AppTabs" SelectionChanged="SwitchAppList" SelectedIndex="0"
+                                                    Margin="0,0,0,14">
+                                            <TabItem Header="{ui:Loc AllowedTitle}" Padding="14,6"/>
+                                            <TabItem Header="{ui:Loc BlocklistTitle}" Padding="14,6"/>
+                                        </TabControl>
+                                        <TextBlock x:Name="ListHint" Style="{StaticResource Subtle}" TextWrapping="Wrap" Text="{ui:Loc AllowedHint}" Margin="0,0,0,8"/>
+                                        <DockPanel x:Name="NameEntry" Visibility="Collapsed" Margin="0,0,0,8">
+                                            <Button x:Name="AddName" Style="{StaticResource Primary}" DockPanel.Dock="Right" Content="{ui:Loc AddByName}" Click="UpdateAllowed" Padding="10,0" Margin="8,0,0,0"/>
+                                            <TextBox Style="{StaticResource SettingInput}" x:Name="ProcessNameInput" VerticalContentAlignment="Center" Padding="6,0" AutomationProperties.Name="{ui:Loc AddByName}"/>
+                                        </DockPanel>
+                                        <Border CornerRadius="10" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="5" Margin="0,6,0,14">
+                                            <Grid>
+                                                <ListBox ItemContainerStyle="{StaticResource AppRow}" x:Name="AllowedList" SelectionChanged="SelectAllowed" Height="128" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                          AutomationProperties.Name="{ui:Loc AllowedTitle}">
+                                                    <ListBox.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <DockPanel ToolTip="{Binding Exe}">
+                                                                <Grid Width="20" Height="20" Margin="0,0,9,0">
+                                                                    <Image x:Name="AppIcon" Source="{Binding Image}"/>
+                                                                    <Path Data="M1 3 H19 V17 H1 Z M1 8 H19 M5 5.5 H7"
+                                                                          Stroke="{StaticResource Muted}" StrokeThickness="1.4" StrokeLineJoin="Round">
+                                                                        <Path.Style>
+                                                                            <Style TargetType="Path">
+                                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding Source, ElementName=AppIcon}" Value="{x:Null}">
+                                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </Path.Style>
+                                                                    </Path>
+                                                                </Grid>
+                                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                                            </DockPanel>
+                                                        </DataTemplate>
+                                                    </ListBox.ItemTemplate>
+                                                </ListBox>
+                                                <TextBlock Text="{ui:Loc NoListedApps}" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Subtle}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasItems, ElementName=AllowedList}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Grid>
+                                        </Border>
+                                        <CheckBox Style="{StaticResource SettingSwitch}" x:Name="AppAuto" Content="{ui:Loc AutoApp}" Click="UpdateAllowed"
+                                                  IsEnabled="False" Margin="0,0,0,8"/>
                                         <StackPanel Orientation="Horizontal">
                                             <Button x:Name="AppAdd" Content="{ui:Loc AddApp}" Click="UpdateAllowed" Padding="10,0"/>
                                             <Button x:Name="AppRemove" Content="{ui:Loc RemoveApp}" Click="UpdateAllowed"
@@ -345,36 +366,68 @@
                                                     Style="{StaticResource Primary}" Padding="10,0" IsEnabled="False"/>
                                         </StackPanel>
                                     </StackPanel>
+                                    <StackPanel x:Name="AiPanel" Visibility="Collapsed">
+                                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="{ui:Loc ConnectClient}" Margin="0,2,0,7"/>
+                                        <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Text="{ui:Loc AiSetupHint}"/>
+                                        <Button x:Name="CopyMcpConfigButton" Style="{StaticResource Primary}" Content="{ui:Loc CopyConfig}" Click="CopyMcpConfig" Margin="0,16,0,0"/>
+                                        <Border Background="{StaticResource Line}" Height="1" Margin="0,24,0,20"/>
+                                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="{ui:Loc ChatTask}" Margin="0,0,0,7"/>
+                                        <TextBlock Style="{StaticResource Subtle}" Text="{ui:Loc ChatTaskHint}"/>
+                                        <Button x:Name="CopySkill" Click="CopyCommand" Margin="0,16,0,0">
+                                            <TextBlock x:Name="CopyText" Text="{ui:Loc CopySkill}"/>
+                                        </Button>
+                                    </StackPanel>
                                     <StackPanel x:Name="GeneralPanel">
-                                        <TextBlock Style="{StaticResource Title}" Text="{ui:Loc General}"/>
-                                        <CheckBox x:Name="KeepAwake" Content="{ui:Loc KeepAwake}" Margin="0,12,0,3"/>
-                                        <TextBlock x:Name="PowerState" TextWrapping="Wrap"/>
-                                        <CheckBox x:Name="AutoOpen" Content="{ui:Loc AutoOpen}" Margin="0,18"/>
-                                        <TextBlock Text="{ui:Loc Resolution}" Margin="0,0,0,7"/>
-                                        <ComboBox Height="34" x:Name="Resolution" SelectedIndex="0">
-                                            <ComboBoxItem Content="{ui:Loc FollowScreen}"/>
-                                            <ComboBoxItem Content="{ui:Loc CustomSize}"/>
-                                        </ComboBox>
-                                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <TextBlock Text="{ui:Loc TaskLayout}" FontWeight="SemiBold" FontSize="15"/>
+                                        <UniformGrid Columns="2" x:Name="Modes" Margin="0,12,0,14">
+                                            <RadioButton x:Name="Rotate" Style="{StaticResource ModeCard}" Checked="ChangeMode" Margin="0,0,6,0">
+                                                <StackPanel>
+                                                    <Path Data="M1 13 V2 Q1 1 2 1 H18 V4 M6 6 H23 V18 H6 Z M6 10 H23"
+                                                          Stroke="{Binding Foreground, ElementName=Rotate}" StrokeThickness="1.6" StrokeLineJoin="Round"/>
+                                                    <TextBlock FontWeight="SemiBold" Text="{ui:Loc Rotation}" Margin="0,9,0,0"/>
+                                                    <TextBlock Style="{StaticResource Subtle}" x:Name="RotateHint" Text="{ui:Loc RotationSummary}" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                            </RadioButton>
+                                            <RadioButton x:Name="Parallel" Style="{StaticResource ModeCard}" Checked="ChangeMode" Margin="6,0,0,0">
+                                                <StackPanel>
+                                                    <Path Data="M1 1 H23 V18 H1 Z M12 1 V18 M1 9.5 H23"
+                                                          Stroke="{Binding Foreground, ElementName=Parallel}" StrokeThickness="1.6" StrokeLineJoin="Round"/>
+                                                    <TextBlock FontWeight="SemiBold" Text="{ui:Loc Parallel}" Margin="0,9,0,0"/>
+                                                    <TextBlock Style="{StaticResource Subtle}" Text="{ui:Loc ParallelSummary}" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                            </RadioButton>
+                                        </UniformGrid>
+                                        <CheckBox x:Name="AutoOpen" Style="{StaticResource SettingSwitch}" Content="{ui:Loc AutoOpen}"/>
+                                        <CheckBox x:Name="KeepAwake" Style="{StaticResource SettingSwitch}" Content="{ui:Loc KeepAwake}"
+                                                  ToolTip="{Binding Text, ElementName=PowerState}"/>
+                                        <TextBlock x:Name="PowerState" Style="{StaticResource Subtle}" Visibility="Collapsed"/>
+                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,12,0,16"/>
+                                        <DockPanel>
+                                            <ComboBox DockPanel.Dock="Right" Style="{StaticResource CanvasSelector}" Height="36" Width="184" x:Name="Resolution" SelectedIndex="0">
+                                                <ComboBoxItem Content="{ui:Loc FollowScreen}"/>
+                                                <ComboBoxItem Content="{ui:Loc CustomSize}"/>
+                                            </ComboBox>
+                                            <TextBlock Text="{ui:Loc Resolution}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </DockPanel>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
                                             <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/>
                                                 <Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=Resolution}" Value="1">
                                                     <Setter Property="Visibility" Value="Visible"/>
                                                 </DataTrigger></Style.Triggers>
                                             </Style></StackPanel.Style>
-                                            <TextBox x:Name="PixelWidth" Width="100" MaxLength="4" Padding="6"/>
+                                            <TextBox Style="{StaticResource SettingInput}" x:Name="PixelWidth" Width="82" MaxLength="4" Padding="6"/>
                                             <TextBlock Text=" × " VerticalAlignment="Center"/>
-                                            <TextBox x:Name="PixelHeight" Width="100" MaxLength="4" Padding="6"/>
+                                            <TextBox Style="{StaticResource SettingInput}" x:Name="PixelHeight" Width="82" MaxLength="4" Padding="6"/>
                                         </StackPanel>
-                                        <TextBlock Text="{ui:Loc LanguageSetting}" Margin="0,18,0,7"/>
-                                        <ComboBox Height="34" x:Name="LanguageChoice" SelectedIndex="0">
-                                            <ComboBoxItem Content="{ui:Loc DefaultLanguage}"/>
-                                            <ComboBoxItem Content="简体中文"/>
-                                            <ComboBoxItem Content="English"/>
-                                        </ComboBox>
-                                        <TextBlock Style="{StaticResource Title}" Text="{ui:Loc AiSetup}" Margin="0,22,0,6"/>
-                                        <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Text="{ui:Loc AiSetupHint}"/>
-                                        <Button x:Name="CopyMcpConfigButton" Content="{ui:Loc CopyConfig}" Click="CopyMcpConfig" Margin="0,8,0,0"/>
-                                        <Expander x:Name="AdvancedSettings" Header="{ui:Loc Advanced}" Margin="0,24,0,0">
+                                        <DockPanel Margin="0,14,0,0">
+                                            <ComboBox DockPanel.Dock="Right" Style="{StaticResource CanvasSelector}" Height="36" Width="184" x:Name="LanguageChoice" SelectedIndex="0">
+                                                <ComboBoxItem Content="{ui:Loc DefaultLanguage}"/>
+                                                <ComboBoxItem Content="简体中文"/>
+                                                <ComboBoxItem Content="English"/>
+                                            </ComboBox>
+                                            <TextBlock Text="{ui:Loc LanguageSetting}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </DockPanel>
+                                        <Expander Style="{StaticResource MoreSettings}" x:Name="AdvancedSettings" Header="{ui:Loc Advanced}" Margin="0,16,0,0">
                                             <StackPanel Margin="0,16,0,0">
                                                 <TextBlock Text="{ui:Loc LoginGroup}" FontSize="15" FontWeight="SemiBold"/>
                                                 <TextBlock x:Name="LoginHint" Text="{ui:Loc LoginHint}" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="0,7,0,12"/>

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
 namespace MQVirtualDesktop;
@@ -8,21 +7,10 @@ namespace MQVirtualDesktop;
 // 仅从客户端协议层取标识。无标识时，一条 stdio 连接只能服务一个对话。
 sealed class AgentBinding(string? parent, bool shared)
 {
-    readonly CodexBinding? strict = !shared && string.Equals(parent, "codex", StringComparison.OrdinalIgnoreCase)
-        ? new CodexBinding() : null;
-
-    public static AgentBinding ForStdio(bool shared, bool verifyCodex)
-    {
-        var binding = new AgentBinding(ParentName(), shared);
-        if (verifyCodex && binding.strict == null)
-            throw new InvalidOperationException(L.Get("ThreadRequired"));
-        return binding;
-    }
-
     readonly string processOwner = "pipe:" + Guid.NewGuid().ToString("N");
     string? clientName, field, pinned;
 
-    public string Label => strict != null ? "Codex" : new string((clientName ?? parent ?? "MCP")
+    public string Label => new string((clientName ?? parent ?? "MCP")
         .Where(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_' or '.').Take(40).ToArray()).Trim()
         is { Length: > 0 } label ? label : "MCP";
 
@@ -34,7 +22,6 @@ sealed class AgentBinding(string? parent, bool shared)
 
     public string Require(JsonObject parameters)
     {
-        if (strict != null) return strict.Require(parameters);
         var meta = parameters["_meta"] as JsonObject;
         if (parameters.ContainsKey("_meta") && meta == null) throw InvalidSession();
         string key = meta?.ContainsKey("mqvirtualdesktop/sessionId") == true ? "mqvirtualdesktop/sessionId" :
@@ -51,8 +38,7 @@ sealed class AgentBinding(string? parent, bool shared)
             string.IsNullOrWhiteSpace(id) || id.Length > 512 || id.Any(char.IsControl) ||
             parent == null && clientName == null) throw InvalidSession();
         field = key;
-        var identity = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new[] { parent, clientName, key, id });
-        var owner = "session:" + Convert.ToHexString(SHA256.HashData(identity));
+        var owner = SessionIdentity.Owner(parent, clientName, key, id);
         if (!shared && (pinned ??= owner) != owner) throw InvalidSession();
         return owner;
     }

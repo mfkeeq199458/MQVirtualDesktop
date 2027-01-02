@@ -13,13 +13,6 @@ static class GuardChecks
             try { LaunchTarget.Validate(rejected); return 1; }
             catch (ArgumentException) { }
         }
-        if (new[] { "--user-data-dir=a", "-USER-DATA-dir=b", "/user-data-dir=c", "--user-\"data\"-dir=d" }
-            .Any(arg => !LaunchTarget.HasProfileArgument(arg))) return 1;
-        const string site = "https://example.invalid/";
-        if (LaunchTarget.HasProfileArgument(site + "user-data-dir")) return 1;
-        var firstProfile = LayerLauncher.ProfileArguments("chrome", "one", "Test Profile", site);
-        if (firstProfile == LayerLauncher.ProfileArguments("chrome", "two", "Test Profile", site) ||
-            !firstProfile.Contains("\"Test Profile\\profiles\\chrome-one\"") || !firstProfile.EndsWith(site)) return 1;
         Input.ParseKeys("ctrl+a ctrl+c ctrl+end F12 enter");
         foreach (var chord in new[] { "", "alt+tab", "ctrl+shift+esc", "control+escape", "shift+win+d",
             "alt+control+end", "alt+ctrl+del", "ctrl+a super+r", "ctrl++s", "enter bad-key", "cmd", "printscreen" })

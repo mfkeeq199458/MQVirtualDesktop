@@ -71,11 +71,18 @@ sealed partial class Manager
             blankFrames = 0;
             timer.Interval = StatusInterval;
         };
+        view.WindowStyle = WindowStyle.None;
+        view.WindowState = WindowState.Maximized;
+        view.PreviewKeyDown += (_, key) =>
+        {
+            if (key.Key is System.Windows.Input.Key.Escape or System.Windows.Input.Key.F11) view.Close();
+        };
+        view.MouseDoubleClick += (_, _) => view.Close();
         view.Show();
         RefreshNow();
     }
 
-    async Task ReadDesktop(AgentClient client, Window view)
+    async Task ReadDesktop(AgentClient client, Window? view)
     {
         try
         {
@@ -87,11 +94,19 @@ sealed partial class Manager
                 var image = DecodeFrame(data);
                 return (image, data, BlankDesktop(image));
             });
-            if (desktopView != view || view.WindowState == WindowState.Minimized) return;
+            if (desktopView != view || view?.WindowState == WindowState.Minimized || !ViewDesktop.IsVisible) return;
             blankFrames = blank ? blankFrames + 1 : 0;
             if (blankFrames == 3) SessionLog.Write("preview-blank", connection?.Session);
             if (pixels != lastPixels) lastChange = Environment.TickCount64;
             lastPixels = pixels;
+            if (view == null)
+            {
+                DesktopImage.Source = blankFrames >= 3 ? null : frame;
+                DesktopHint.Text = L.Get("BlankFrame");
+                DesktopHint.Visibility = blankFrames >= 3 ? Visibility.Visible : Visibility.Collapsed;
+                timer.Interval = IdleInterval;
+                return;
+            }
             view.Title = L.Format("DesktopViewTitle", connection?.Session ?? 0) + "   " + DateTime.Now.ToString("HH:mm:ss") +
                 (blankFrames >= 3 ? L.Get("BlankFrame") : Environment.TickCount64 - lastChange >= 15000 ? L.Get("StillFrame") : "");
             if (blankFrames >= 3)
@@ -109,8 +124,14 @@ sealed partial class Manager
         {
             if (desktopView != view) return;
             SessionLog.Write("preview-failed", connection?.Session);
-            view.Close();
-            Notify(L.Get("DesktopViewError"));
+            if (view == null)
+            {
+                DesktopImage.Source = null;
+                DesktopHint.Text = L.Get("DesktopViewError");
+                DesktopHint.Visibility = Visibility.Visible;
+                timer.Interval = StatusInterval;
+            }
+            else { view.Close(); Notify(L.Get("DesktopViewError")); }
         }
     }
 
@@ -148,6 +169,25 @@ sealed partial class Manager
         DisplayAction.Content = L.Get(idle && pendingDesktops ? "ReviewDesktops" : status == "DisplayLost" ? "Reconnect" : "CancelLogin");
         ResizeCanvas.Visibility = idle && measureOnly && !pendingDesktops && (bool?)reply?["scaling"] != true ? Visibility.Visible : Visibility.Collapsed;
         ResizeCanvas.IsEnabled = !changing && !requestingDisplay;
+    }
+
+    // 每次故障仅自动尝试一次，仍由宿主复核原会话。不会重新登录或重发任务。
+    (string Launch, string Operation)? attemptedRecovery;
+    void RecoverDisplay()
+    {
+        if (!IsVisible || changing || requestingDisplay || signingOut || OptionsDrawer.IsVisible ||
+            displayedHost is not { } host || (bool?)host["testing"] == true || (bool?)host["cleanupOnly"] == true ||
+            (string?)host["launchId"] is not string launch || !HostState.IsAlive(host)) return;
+        string? op = pendingDesktops && DisplayAction.IsVisible && Tasks.Items.Count == 0 ? "review" :
+            ResizeCanvas.IsVisible && Tasks.Items.Count == 0 ? "measure" : null;
+        if (op == null)
+        {
+            if ((string?)host["state"] == "logged-in" && !measureOnly && !pendingDesktops) attemptedRecovery = null;
+            return;
+        }
+        if (attemptedRecovery == (launch, op)) return;
+        attemptedRecovery = (launch, op);
+        DisplayCommand(op == "measure" ? ResizeCanvas : DisplayAction, new());
     }
 
     async void DisplayCommand(object sender, RoutedEventArgs e)
